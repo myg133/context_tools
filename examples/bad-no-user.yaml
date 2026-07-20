@@ -1,0 +1,8 @@
+# Deliberately broken: no user slot
+name: bad-no-user
+model: claude-sonnet-4.5
+context_window: 200000
+slots:
+  - id: system
+    type: rules
+    budget: 1000

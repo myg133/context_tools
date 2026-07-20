@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capabilities granted to the Context Tools main window. The dialog plugin handles OS file pickers; our custom commands (load_design, save_design, run_turn, load_trace) are auto-allowed once registered in main.rs.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+
+    "dialog:default",
+    "dialog:allow-open",
+    "dialog:allow-save"
+  ]
+}

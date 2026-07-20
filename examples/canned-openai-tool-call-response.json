@@ -1,0 +1,31 @@
+{
+  "id": "chatcmpl-test-abc123",
+  "object": "chat.completion",
+  "created": 1719196800,
+  "model": "gpt-4o-2024-08-06",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_abc123",
+            "type": "function",
+            "function": {
+              "name": "weather-api",
+              "arguments": "{\"city\":\"Shanghai\",\"units\":\"metric\"}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1280,
+    "completion_tokens": 35,
+    "total_tokens": 1315
+  }
+}

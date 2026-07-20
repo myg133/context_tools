@@ -1,0 +1,83 @@
+{
+  "design": "weather-agent",
+  "model": "claude-sonnet-4.5",
+  "turn_number": 2,
+  "timestamp": "2026-06-23T16:22:54Z",
+  "user_input": "上海今天天气怎么样？",
+  "slots": [
+    {
+      "id": "system",
+      "type": "rules",
+      "position_index": 0,
+      "content": "你是一个有帮助的 AI 助手，回答简洁专业。优先用中文回复。\n",
+      "token_estimate": 11,
+      "budget": 1000,
+      "source": {
+        "kind": "static"
+      }
+    },
+    {
+      "id": "persona",
+      "type": "skills",
+      "position_index": 1,
+      "content": "",
+      "token_estimate": 0,
+      "budget": 1500,
+      "source": {
+        "kind": "static"
+      }
+    },
+    {
+      "id": "functions",
+      "type": "tools",
+      "position_index": 2,
+      "content": "[GET] weather-api https://api.weather.com/v1/current auth=api_key params={\"city\":\"string\",\"units\":\"metric|imperial\"}\n[POST] search-web https://api.search.com/v1/query\n[INLINE] calc (inline)",
+      "token_estimate": 63,
+      "budget": 2000,
+      "source": {
+        "kind": "static"
+      }
+    },
+    {
+      "id": "live-data",
+      "type": "http_api",
+      "position_index": 3,
+      "content": "[weather-api]\n{\"temp\":25,\"condition\":\"sunny\"}\n\n[search-web]\ntop: 上海今天晴",
+      "token_estimate": 24,
+      "budget": 2000,
+      "source": {
+        "kind": "tool_output",
+        "tool_name": "weather-api"
+      }
+    },
+    {
+      "id": "conversation",
+      "type": "history",
+      "position_index": 4,
+      "content": "user: hi\nassistant: hello",
+      "token_estimate": 9,
+      "budget": 2000,
+      "source": {
+        "kind": "history",
+        "turn_count": 1
+      },
+      "notes": [
+        "summary strategy stub: keeping all turns; LLM compression not yet implemented"
+      ]
+    },
+    {
+      "id": "user-input",
+      "type": "user",
+      "position_index": 5,
+      "content": "上海今天天气怎么样？",
+      "token_estimate": 4,
+      "budget": 200,
+      "source": {
+        "kind": "user_input"
+      }
+    }
+  ],
+  "total_tokens": 111,
+  "context_window": 200000,
+  "utilization": 0.000555
+}

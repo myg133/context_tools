@@ -1,0 +1,20 @@
+# Deliberately broken: http-api references a tool that doesn't exist
+name: bad-design
+model: claude-sonnet-4.5
+context_window: 200000
+slots:
+  - id: functions
+    type: tools
+    budget: 2000
+    tools:
+      - name: weather-api
+        method: GET
+        url: https://api.weather.com
+  - id: live-data
+    type: http_api
+    budget: 2000
+    writing_tools:
+      - ghost-tool
+  - id: user-input
+    type: user
+    budget: 200

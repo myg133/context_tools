@@ -1,0 +1,60 @@
+name: weather-agent
+model: claude-sonnet-4.5
+context_window: 200000
+slots:
+- id: system
+  type: rules
+  budget: 1000
+  strategy:
+    kind: fixed
+    elasticity: 5
+  position: anchor
+  content: |
+    你是一个有帮助的 AI 助手，回答简洁专业。优先用中文回复。
+- id: persona
+  type: skills
+  budget: 1500
+  strategy:
+    kind: priority
+  position: after
+- id: functions
+  type: tools
+  budget: 2000
+  position: after
+  tools:
+  - name: weather-api
+    method: GET
+    url: https://api.weather.com/v1/current
+    auth: api_key
+    params:
+      city: string
+      units: metric|imperial
+    output: live-data[weather-result]
+  - name: search-web
+    method: POST
+    url: https://api.search.com/v1/query
+    output: live-data[search-result]
+  - name: calc
+    method: INLINE
+- id: live-data
+  type: http_api
+  budget: 2000
+  strategy:
+    kind: rolling
+    'n': 3
+  position: after
+  writing_tools:
+  - weather-api
+  - search-web
+  timeout: 5000
+  retry: 2
+- id: conversation
+  type: history
+  budget: 2000
+  strategy:
+    kind: summary
+  position: dynamic
+- id: user-input
+  type: user
+  budget: 200
+  position: last

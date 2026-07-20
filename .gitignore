@@ -1,0 +1,69 @@
+# ---- Rust build output ----
+/target/
+**/target/
+**/*.rs.bk
+Cargo.lock.bak
+*.pdb
+
+# ---- Node / Vite / Svelte ----
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+**/.vite/
+
+# ---- Tauri build artifacts ----
+# Release bundles are huge; rebuild via `npm run tauri build`.
+# Keep `src-tauri/Cargo.toml`, `tauri.conf.json`, `capabilities/`, `icons/`.
+**/src-tauri/target/
+**/src-tauri/gen/
+
+# ---- Runtime / user data ----
+.ct/
+*.db
+*.db-wal
+*.db-shm
+
+# ---- Logs (project root and ui/) ----
+*.log
+**/*.log
+/build*.log
+/cmp.log
+/test.log
+/dev.log
+/dev.err.log
+/ui/build.log
+/ui/fb.log
+/ui/tauri.log
+/ui/tauri-build.log
+/ui/src-tauri/tauri-rust.log
+
+# ---- Test / dev scratch (project root) ----
+/*.zip
+/real-trace.json
+/test-trace.json
+/test-args.py
+/trace-run*.json
+/mock-responses.json
+/seed-runs.py
+/seed-run.cmd
+/args.json
+/cookies.txt
+/eval-args.json
+/nul
+
+# Examples that are personal / not part of the shipped set
+/examples/self_test.yaml
+
+# ---- Editor / OS ----
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ---- Build cache that's also reproduced by tooling ----
+**/*.tsbuildinfo
+**/.cache/

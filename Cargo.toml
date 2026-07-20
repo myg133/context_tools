@@ -1,0 +1,40 @@
+[package]
+name = "context-tools"
+version = "0.1.0"
+edition = "2021"
+description = "Prompt / context runtime debugger — slot-based composition with tool execution, budget strategies, and trace replay."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/your-org/context-tools"
+
+[lib]
+name = "context_tools"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ct"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_yml = "0.0.12"
+serde_json = "1"
+anyhow = "1"
+thiserror = "1"
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+tiktoken-rs = "0.7"
+rusqlite = { version = "0.32", features = ["bundled"] }
+dirs = "5"
+futures = "0.3"
+tokio-stream = "0.1"
+async-stream = "0.3"
+bytes = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Context Tools",
+  "version": "0.1.0",
+  "identifier": "com.context-tools.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Context Tools",
+        "width": 1320,
+        "height": 860,
+        "minWidth": 980,
+        "minHeight": 620,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "DeveloperTool",
+    "shortDescription": "Prompt / context runtime debugger",
+    "longDescription": "A prompt / context runtime debugger for prompt engineers. Compose slot-based prompt templates on a canvas, let tools fill them at runtime, observe the assembled context in a per-turn trace, and A/B compare orderings to find the best prompt for a model."
+  }
+}

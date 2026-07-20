@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Context Tools · 设计草图 v0.2</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f7f5f0;
+  --card: #ffffff;
+  --line: #e9e3d6;
+  --line-soft: #f0ebde;
+  --text: #14171e;
+  --text-mid: #3a4256;
+  --muted: #7c7a72;
+  --primary: #2f6f5e;
+  --primary-soft: rgba(47, 111, 94, 0.08);
+  --primary-mid: rgba(47, 111, 94, 0.18);
+  --accent-warn: #c97b3f;
+  --accent-warn-soft: rgba(201, 123, 63, 0.12);
+  --accent-danger: #b06367;
+  --accent-danger-soft: rgba(176, 99, 103, 0.12);
+  --accent-info: #5a7a9a;
+  --accent-info-soft: rgba(90, 122, 154, 0.12);
+
+  --slot-rules: #8b6f9c;
+  --slot-skills: #c97b3f;
+  --slot-tools: #5a7a9a;
+  --slot-httpapi: #b06367;
+  --slot-history: #2f6f5e;
+  --slot-user: #14171e;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  background-image:
+    radial-gradient(at 8% 0%, rgba(47,111,94,0.05) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(201,123,63,0.04) 0px, transparent 50%);
+  background-attachment: fixed;
+}
+
+.container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 72px 32px 96px;
+}
+
+/* ============ HERO ============ */
+.hero { margin-bottom: 88px; }
+.hero-eyebrow {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-bottom: 22px;
+  font-weight: 500;
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--primary-mid);
+  border-radius: 4px;
+}
+.hero h1 {
+  font-family: 'DM Serif Display', serif;
+  font-size: 54px;
+  line-height: 1.1;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  margin-bottom: 28px;
+  max-width: 820px;
+  color: var(--text);
+}
+.hero-sub {
+  font-size: 17px;
+  color: var(--text-mid);
+  max-width: 720px;
+  line-height: 1.7;
+}
+.hero-sub strong {
+  color: var(--primary);
+  font-weight: 500;
+  background: linear-gradient(180deg, transparent 65%, var(--primary-soft) 65%);
+  padding: 0 2px;
+}
+
+/* ============ SECTIONS ============ */
+.section { margin-bottom: 104px; }
+.section-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--primary);
+  margin-bottom: 14px;
+  letter-spacing: 0.08em;
+  font-weight: 500;
+}
+.section-title {
+  font-family: 'DM Serif Display', serif;
+  font-size: 34px;
+  font-weight: 400;
+  letter-spacing: -0.008em;
+  margin-bottom: 14px;
+  color: var(--text);
+}
+.section-lead {
+  color: var(--text-mid);
+  max-width: 660px;
+  margin-bottom: 44px;
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+/* ============ 3-VIEW FLOW ============ */
+.view-flow {
+  display: grid;
+  grid-template-columns: 1fr 32px 1fr 32px 1fr;
+  gap: 16px;
+  align-items: stretch;
+}
+.view-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  transition: all .2s;
+}
+.view-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px -8px rgba(20,23,30,0.08);
+  border-color: var(--primary-mid);
+}
+.view-card-icon {
+  width: 38px; height: 38px;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 16px;
+  color: var(--primary);
+}
+.view-card h3 {
+  font-family: 'Outfit', sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  letter-spacing: -0.005em;
+}
+.view-card p {
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.view-arrow {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--muted);
+  font-size: 20px;
+}
+
+/* ============ MOCKUP CHROME ============ */
+.mock {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 4px 24px -6px rgba(20,23,30,0.06);
+}
+.mock-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: #fbfaf5;
+}
+.mock-toolbar-left {
+  display: flex; align-items: center; gap: 10px;
+}
+.dot { width: 11px; height: 11px; border-radius: 50%; }
+.dot.r { background: #d97a72; }
+.dot.y { background: #d9b072; }
+.dot.g { background: #72d9a3; }
+.mock-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+  color: var(--text-mid);
+  margin-left: 6px;
+}
+.mock-actions { display: flex; gap: 8px; }
+.btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--text-mid);
+  font-family: 'Outfit', sans-serif;
+  cursor: pointer;
+}
+.btn-primary {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+
+/* ============ COMPOSE VIEW ============ */
+.compose-body {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  min-height: 640px;
+}
+.compose-canvas {
+  padding: 22px;
+  background:
+    linear-gradient(180deg, #fbfaf5 0%, #f7f5f0 100%);
+  border-right: 1px solid var(--line);
+}
+
+.slot {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 10px;
+  position: relative;
+  overflow: hidden;
+  transition: all .15s;
+}
+.slot:hover {
+  border-color: var(--primary-mid);
+  box-shadow: 0 2px 8px rgba(47,111,94,0.06);
+}
+.slot::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+}
+.slot.rules::before { background: var(--slot-rules); }
+.slot.skills::before { background: var(--slot-skills); }
+.slot.tools::before { background: var(--slot-tools); }
+.slot.httpapi::before { background: var(--slot-httpapi); }
+.slot.history::before { background: var(--slot-history); }
+.slot.user::before { background: var(--slot-user); }
+
+.slot-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 11px 14px 11px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.slot-hl { display: flex; align-items: center; gap: 10px; }
+.slot-drag { color: #c5c0b3; font-size: 13px; letter-spacing: -2px; cursor: grab; user-select: none; }
+.slot-name { font-weight: 600; font-size: 14px; letter-spacing: -0.005em; }
+.slot-type {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+  background: var(--line-soft);
+  padding: 2px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+}
+.slot-strategy {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+.slot-body {
+  padding: 11px 14px 11px 16px;
+  font-size: 13px;
+  color: var(--text-mid);
+  min-height: 40px;
+  line-height: 1.5;
+}
+.slot-body.empty {
+  color: var(--muted);
+  font-style: italic;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}
+.slot-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 14px 8px 16px;
+  border-top: 1px solid var(--line-soft);
+  background: #fbfaf5;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  gap: 10px;
+}
+.slot-tokens { color: var(--text-mid); flex-shrink: 0; }
+.slot-tokens.warn { color: var(--accent-warn); font-weight: 500; }
+.slot-tokens.over { color: var(--accent-danger); font-weight: 500; }
+.tok-bar {
+  flex: 1;
+  height: 5px;
+  background: var(--line-soft);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.tok-bar-fill { height: 100%; background: var(--primary); border-radius: 3px; transition: width .3s; }
+.tok-bar-fill.warn { background: var(--accent-warn); }
+.tok-bar-fill.over { background: var(--accent-danger); }
+.slot-pos { color: var(--muted); flex-shrink: 0; }
+
+/* Slot body: rich (tool / http-api config) */
+.slot-body-rich { padding: 0; }
+.tool-list { padding: 4px 0; }
+.tool-item { border-bottom: 1px solid var(--line-soft); }
+.tool-item:last-child { border-bottom: none; }
+.tool-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 14px 9px 16px;
+  cursor: pointer;
+}
+.tool-head:hover { background: #fbfaf5; }
+.tool-name {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.tool-method {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+  background: var(--line-soft);
+  padding: 2px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.04em;
+  font-weight: 500;
+}
+.tool-method.get { color: var(--accent-info); background: rgba(90,122,154,0.10); }
+.tool-method.post { color: var(--accent-warn); background: var(--accent-warn-soft); }
+.tool-method.inline { color: var(--primary); background: var(--primary-soft); }
+.tool-config {
+  padding: 4px 14px 12px 16px;
+  background: #fbfaf5;
+  border-top: 1px solid var(--line-soft);
+}
+.cfg-row {
+  display: flex; gap: 10px; align-items: flex-start;
+  font-size: 11.5px;
+  padding: 4px 0;
+}
+.cfg-key {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+  width: 72px;
+  flex-shrink: 0;
+  padding-top: 1px;
+  letter-spacing: 0.02em;
+}
+.cfg-val {
+  font-family: 'Outfit', sans-serif;
+  color: var(--text-mid);
+  flex: 1;
+  line-height: 1.5;
+}
+.cfg-val.mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--text);
+  word-break: break-all;
+}
+.config-block { padding: 8px 14px 10px 16px; }
+.config-block .cfg-row {
+  border-bottom: 1px dashed var(--line-soft);
+  padding: 7px 0;
+}
+.config-block .cfg-row:last-child { border-bottom: none; }
+.tool-chevron {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: 2px;
+  transition: transform .15s;
+}
+.tool-item.expanded .tool-chevron { transform: rotate(90deg); color: var(--primary); }
+
+/* Compose sidebar */
+.compose-sidebar {
+  padding: 22px;
+  background: white;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+.sidebar-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 12px;
+}
+.budget-total {
+  background: var(--primary-soft);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.budget-total-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.budget-total-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--primary);
+  letter-spacing: -0.01em;
+}
+.budget-total-bar {
+  margin-top: 10px;
+  height: 5px;
+  background: rgba(47,111,94,0.15);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.budget-total-fill {
+  height: 100%;
+  background: var(--primary);
+  border-radius: 3px;
+}
+.stat-row {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 12.5px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--line-soft);
+}
+.stat-row:last-child { border-bottom: none; }
+.stat-key { color: var(--muted); }
+.stat-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+/* ============ TRACE VIEW ============ */
+.trace-mock { padding: 20px; background: white; }
+.turn {
+  margin-bottom: 8px;
+}
+.turn-header {
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 16px;
+  background: #fbfaf5;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 4px;
+}
+.turn-icon {
+  width: 32px; height: 32px;
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 600;
+  font-size: 13px;
+  color: white;
+  flex-shrink: 0;
+}
+.turn-icon.user { background: var(--slot-user); }
+.turn-icon.assistant { background: var(--primary); }
+.turn-icon.tool { background: var(--accent-warn); }
+.turn-content { flex: 1; min-width: 0; }
+.turn-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 2px;
+}
+.turn-msg {
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.turn-steps {
+  margin-left: 26px;
+  padding-left: 16px;
+  border-left: 2px dashed var(--line);
+  padding-bottom: 12px;
+}
+.step {
+  position: relative;
+  padding: 10px 0;
+}
+.step::before {
+  content: '';
+  position: absolute;
+  left: -22px;
+  top: 18px;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: white;
+  border: 2px solid var(--primary);
+}
+.step-card {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.step-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 14px;
+  background: #fbfaf5;
+  border-bottom: 1px solid var(--line-soft);
+}
+.step-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--primary);
+}
+.step-action {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.step-body { padding: 12px 14px; }
+.step-row {
+  display: flex; align-items: center;
+  font-size: 12.5px;
+  padding: 4px 0;
+  gap: 10px;
+}
+.step-key {
+  color: var(--muted);
+  width: 110px;
+  flex-shrink: 0;
+}
+.step-val {
+  color: var(--text);
+  flex: 1;
+}
+.step-val.mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}
+.step-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.tag-tools { background: rgba(90,122,154,0.12); color: var(--accent-info); }
+.tag-httpapi { background: var(--accent-danger-soft); color: var(--accent-danger); }
+.tag-history { background: var(--primary-soft); color: var(--primary); }
+
+.step-title {
+  display: flex; align-items: center; gap: 9px;
+}
+.step-icon {
+  width: 24px; height: 24px;
+  border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.step-icon.decision { background: rgba(47,111,94,0.12); }
+.step-icon.tool { background: rgba(201,123,63,0.14); }
+.step-icon.synthesis { background: rgba(90,122,154,0.14); }
+.step-icon.strategy { background: rgba(176,99,103,0.14); }
+
+.turn-final {
+  margin-top: 6px;
+  margin-left: -16px;
+  padding: 12px 16px;
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-mid);
+  border-radius: 10px;
+  display: flex; align-items: center; gap: 12px;
+}
+.turn-final-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+.turn-final-msg {
+  font-size: 13.5px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* ============ COMPARE VIEW ============ */
+.compare-mock { padding: 22px; background: white; }
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 24px 1fr;
+  gap: 0;
+  align-items: stretch;
+}
+.variant {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  background: #fbfaf5;
+}
+.variant.b { background: white; }
+.variant-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--line);
+}
+.variant-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.variant-name {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.variant-order {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 16px;
+}
+.order-chip {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 4px 10px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text-mid);
+  font-weight: 500;
+}
+.order-chip.warn { border-color: var(--accent-warn); color: var(--accent-warn); background: var(--accent-warn-soft); }
+.order-chip.good { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.variant-stats { margin-bottom: 14px; }
+.variant-output {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+  color: var(--text);
+  font-style: italic;
+  line-height: 1.55;
+}
+.compare-divider {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+  color: var(--muted);
+}
+.compare-diff {
+  margin-top: 22px;
+  padding: 16px 18px;
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-mid);
+  border-radius: 10px;
+}
+.diff-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 12px;
+  font-weight: 500;
+}
+.diff-row {
+  display: flex; align-items: center; gap: 16px;
+  font-size: 12.5px;
+  padding: 4px 0;
+}
+.diff-key {
+  color: var(--muted);
+  width: 130px;
+  flex-shrink: 0;
+}
+.diff-val {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* ============ STRATEGIES ============ */
+.strategy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+.strategy-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+  transition: all .2s;
+}
+.strategy-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px -6px rgba(20,23,30,0.08);
+  border-color: var(--primary-mid);
+}
+.strategy-icon {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 24px;
+  line-height: 1;
+  margin-bottom: 14px;
+}
+.strategy-card h4 {
+  font-family: 'Outfit', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  letter-spacing: -0.005em;
+}
+.strategy-card p {
+  font-size: 13.5px;
+  color: var(--text-mid);
+  line-height: 1.55;
+  margin-bottom: 12px;
+}
+.strategy-example {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+/* ============ STORAGE ============ */
+.storage-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.storage-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+}
+.storage-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 14px;
+}
+.storage-code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.7;
+  white-space: pre;
+  overflow-x: auto;
+  background: #fbfaf5;
+  padding: 14px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+}
+.storage-code .k { color: var(--primary); }
+.storage-code .s { color: var(--accent-warn); }
+.storage-code .n { color: var(--accent-info); }
+.storage-code .c { color: var(--muted); }
+
+.trace-summary { display: flex; flex-direction: column; gap: 14px; }
+.trace-stat {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 12px 16px;
+  background: #fbfaf5;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+}
+.trace-stat-label {
+  font-size: 12.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.trace-stat-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--primary);
+  letter-spacing: -0.01em;
+}
+
+/* ============ FOOTER NOTE ============ */
+.footer-note {
+  margin-top: 80px;
+  padding: 28px 32px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  display: flex; gap: 24px; align-items: flex-start;
+}
+.footer-note-icon {
+  width: 40px; height: 40px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 600;
+  font-size: 14px;
+}
+.footer-note-body { flex: 1; }
+.footer-note-body h4 {
+  font-family: 'Outfit', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  letter-spacing: -0.005em;
+}
+.footer-note-body p {
+  font-size: 13.5px;
+  color: var(--text-mid);
+  line-height: 1.6;
+}
+.footer-note-body code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  background: var(--line-soft);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: var(--text);
+}
+
+@media (max-width: 900px) {
+  .container { padding: 48px 20px 64px; }
+  .hero h1 { font-size: 38px; }
+  .section-title { font-size: 28px; }
+  .view-flow { grid-template-columns: 1fr; }
+  .view-arrow { transform: rotate(90deg); padding: 8px 0; }
+  .compose-body { grid-template-columns: 1fr; }
+  .compose-sidebar { border-top: 1px solid var(--line); }
+  .compare-grid { grid-template-columns: 1fr; }
+  .compare-divider { transform: rotate(90deg); padding: 8px 0; }
+  .strategy-grid, .storage-grid { grid-template-columns: 1fr; }
+  .turn-meta { display: none; }
+}
+</style>
+</head>
+<body>
+<main class="container">
+
+<!-- ============== HERO ============== -->
+<section class="hero">
+  <div class="hero-eyebrow">Prompt / Context · Design Sketch v0.2</div>
+  <h1>把 Context Window<br>当成画布</h1>
+  <p class="hero-sub">不是 prompt 编辑器，而是 prompt / context 的<strong>运行时调试器</strong>。在画布上组合 slot 模板，运行时让工具往 slot 里塞内容、按规则排序、按策略控制预算，逐轮手动执行并完整 trace，对比变体来调出最优 prompt。</p>
+</section>
+
+<!-- ============== 01 OVERVIEW ============== -->
+<section class="section">
+  <div class="section-num">01 · OVERVIEW</div>
+  <h2 class="section-title">三个视图，闭环调试</h2>
+  <p class="section-lead">单看 Compose 调优就是凭感觉 —— 必须配合 Trace 看执行过程，再通过 Compare 做 A/B，才能真正闭环。</p>
+
+  <div class="view-flow">
+    <div class="view-card">
+      <div class="view-card-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      </div>
+      <h3>Compose</h3>
+      <p>拖拽画布编辑模板。slot 类型、工具绑定、order 规则、budget 配置。</p>
+    </div>
+    <div class="view-arrow">→</div>
+    <div class="view-card">
+      <div class="view-card-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+      </div>
+      <h3>Trace / Replay</h3>
+      <p>每轮执行快照。哪些工具被调、塞了什么进 slot、token 占用、最终 context。</p>
+    </div>
+    <div class="view-arrow">→</div>
+    <div class="view-card">
+      <div class="view-card-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18M16 3v18"/><path d="M3 8h18M3 16h18"/></svg>
+      </div>
+      <h3>Compare</h3>
+      <p>同一输入，两套组装并排跑。trace 高亮差异，一眼看出哪个 order 更优。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============== 02 COMPOSE ============== -->
+<section class="section">
+  <div class="section-num">02 · COMPOSE</div>
+  <h2 class="section-title">拖拽组装 · slot 是有类型、有预算的容器</h2>
+  <p class="section-lead">画布是 slot 的垂直栈。运行时空 slot 由工具自动填充，已填的 slot 显示内容预览 + token 占用。每个 slot 配一个 strategy 决定超额怎么办。</p>
+
+  <div class="mock">
+    <div class="mock-toolbar">
+      <div class="mock-toolbar-left">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="mock-title">weather-agent.ctx.yaml</span>
+      </div>
+      <div class="mock-actions">
+        <button class="btn">Export</button>
+        <button class="btn btn-primary">▶ Run Turn</button>
+      </div>
+    </div>
+    <div class="compose-body">
+      <div class="compose-canvas">
+        <!-- system -->
+        <div class="slot rules">
+          <div class="slot-header">
+            <div class="slot-hl">
+              <span class="slot-drag">⋮⋮</span>
+              <span class="slot-name">system</span>
+              <span class="slot-type">rules</span>
+            </div>
+            <span class="slot-strategy">→ fixed ±5%</span>
+          </div>
+          <div class="slot-body">你是一个有帮助的 AI 助手，回答简洁专业。优先用中文回复。</div>
+          <div class="slot-footer">
+            <span class="slot-tokens">850 / 1,000</span>
+            <span class="tok-bar"><span class="tok-bar-fill" style="width:85%"></span></span>
+            <span class="slot-pos">↑ pos: 1</span>
+          </div>
+        </div>
+
+        <!-- persona (skills) -->
+        <div class="slot skills">
+          <div class="slot-header">
+            <div class="slot-hl">
+              <span class="slot-drag">⋮⋮</span>
+              <span class="slot-name">persona</span>
+              <span class="slot-type">skills</span>
+            </div>
+            <span class="slot-strategy">→ priority</span>
+          </div>
+          <div class="slot-body">[2 skills] · concise-mode · weather-aware</div>
+          <div class="slot-footer">
+            <span class="slot-tokens warn">1,580 / 1,500</span>
+            <span class="tok-bar"><span class="tok-bar-fill warn" style="width:100%"></span></span>
+            <span class="slot-pos">↑ pos: 2</span>
+          </div>
+        </div>
+
+        <!-- functions (tools) -->
+        <div class="slot tools">
+          <div class="slot-header">
+            <div class="slot-hl">
+              <span class="slot-drag">⋮⋮</span>
+              <span class="slot-name">functions</span>
+              <span class="slot-type">tools</span>
+            </div>
+            <span class="slot-strategy">→ fixed ±5%</span>
+          </div>
+          <div class="slot-body slot-body-rich">
+            <div class="tool-list">
+              <div class="tool-item expanded">
+                <div class="tool-head">
+                  <span class="tool-name"><span class="tool-chevron">▶</span>🌤 weather-api</span>
+                  <span class="tool-method get">GET</span>
+                </div>
+                <div class="tool-config">
+                  <div class="cfg-row"><span class="cfg-key">url</span><span class="cfg-val mono">https://api.weather.com/v1/current</span></div>
+                  <div class="cfg-row"><span class="cfg-key">auth</span><span class="cfg-val">api_key · env <span style="font-family:'JetBrains Mono',monospace;font-size:11px;background:var(--line-soft);padding:1px 5px;border-radius:3px;">WEATHER_API_KEY</span></span></div>
+                  <div class="cfg-row"><span class="cfg-key">params</span><span class="cfg-val mono">{ city: string, units: "metric"|"imperial" }</span></div>
+                  <div class="cfg-row"><span class="cfg-key">output</span><span class="cfg-val mono">→ http-api[weather-result]</span></div>
+                </div>
+              </div>
+              <div class="tool-item">
+                <div class="tool-head">
+                  <span class="tool-name"><span class="tool-chevron">▶</span>🔍 search-web</span>
+                  <span class="tool-method post">POST</span>
+                </div>
+              </div>
+              <div class="tool-item">
+                <div class="tool-head">
+                  <span class="tool-name"><span class="tool-chevron">▶</span>🧮 calc</span>
+                  <span class="tool-method inline">INLINE</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="slot-footer">
+            <span class="slot-tokens">1,850 / 2,000</span>
+            <span class="tok-bar"><span class="tok-bar-fill" style="width:92.5%"></span></span>
+            <span class="slot-pos">↑ pos: 3</span>
+          </div>
+        </div>
+
+        <!-- live-data (http-api) -->
+        <div class="slot httpapi">
+          <div class="slot-header">
+            <div class="slot-hl">
+              <span class="slot-drag">⋮⋮</span>
+              <span class="slot-name">live-data</span>
+              <span class="slot-type">http-api</span>
+            </div>
+            <span class="slot-strategy">→ rolling N=3</span>
+          </div>
+          <div class="slot-body slot-body-rich">
+            <div class="config-block">
+              <div class="cfg-row"><span class="cfg-key">role</span><span class="cfg-val">📥 接收 runtime 工具调用结果</span></div>
+              <div class="cfg-row"><span class="cfg-key">timeout</span><span class="cfg-val mono">5000 ms</span></div>
+              <div class="cfg-row"><span class="cfg-key">retry</span><span class="cfg-val mono">2× · exp backoff</span></div>
+              <div class="cfg-row"><span class="cfg-key">output map</span><span class="cfg-val mono">response → slot content</span></div>
+              <div class="cfg-row"><span class="cfg-key">retention</span><span class="cfg-val">🔄 keep latest 3 (rolling)</span></div>
+              <div class="cfg-row"><span class="cfg-key">写入者</span><span class="cfg-val"><span class="step-tag tag-tools" style="font-size:10px;padding:1px 6px;">weather-api</span> <span class="step-tag tag-tools" style="font-size:10px;padding:1px 6px;">search-web</span></span></div>
+            </div>
+          </div>
+          <div class="slot-footer">
+            <span class="slot-tokens">0 / 2,000</span>
+            <span class="tok-bar"><span class="tok-bar-fill" style="width:0%"></span></span>
+            <span class="slot-pos">→ pos: 4</span>
+          </div>
+        </div>
+
+        <!-- conversation (history) -->
+        <div class="slot history">
+          <div class="slot-header">
+            <div class="slot-hl">
+              <span class="slot-drag">⋮⋮</span>
+              <span class="slot-name">conversation</span>
+              <span class="slot-type">history</span>
+            </div>
+            <span class="slot-strategy">→ summary compress</span>
+          </div>
+          <div class="slot-body">[4 turns] User↔Assistant · auto-trim oldest when over</div>
+          <div class="slot-footer">
+            <span class="slot-tokens">1,200 / 2,000</span>
+            <span class="tok-bar"><span class="tok-bar-fill" style="width:60%"></span></span>
+            <span class="slot-pos">↕ dynamic</span>
+          </div>
+        </div>
+
+        <!-- user-input -->
+        <div class="slot user">
+          <div class="slot-header">
+            <div class="slot-hl">
+              <span class="slot-drag">⋮⋮</span>
+              <span class="slot-name">user-input</span>
+              <span class="slot-type">user</span>
+            </div>
+            <span class="slot-strategy">→ user-driven</span>
+          </div>
+          <div class="slot-body">上海今天天气怎么样？</div>
+          <div class="slot-footer">
+            <span class="slot-tokens">28 / 200</span>
+            <span class="tok-bar"><span class="tok-bar-fill" style="width:14%"></span></span>
+            <span class="slot-pos">↑ pos: last</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="compose-sidebar">
+        <div>
+          <div class="sidebar-title">Context Budget</div>
+          <div class="budget-total">
+            <div class="budget-total-label">Total used</div>
+            <div class="budget-total-num">5,508 / 200,000</div>
+            <div class="budget-total-bar">
+              <div class="budget-total-fill" style="width:2.75%"></div>
+            </div>
+          </div>
+          <div class="stat-row"><span class="stat-key">Static</span><span class="stat-val">5,480</span></div>
+          <div class="stat-row"><span class="stat-key">Runtime est.</span><span class="stat-val">+850 ~ 1,200</span></div>
+          <div class="stat-row"><span class="stat-key">Headroom</span><span class="stat-val">194,492</span></div>
+        </div>
+
+        <div>
+          <div class="sidebar-title">Position Rules</div>
+          <div class="stat-row"><span class="stat-key">rules</span><span class="stat-val">anchor: top</span></div>
+          <div class="stat-row"><span class="stat-key">skills</span><span class="stat-val">after rules</span></div>
+          <div class="stat-row"><span class="stat-key">tools</span><span class="stat-val">after skills</span></div>
+          <div class="stat-row"><span class="stat-key">http-api</span><span class="stat-val">after tools</span></div>
+          <div class="stat-row"><span class="stat-key">history</span><span class="stat-val">dynamic ↕</span></div>
+          <div class="stat-row"><span class="stat-key">user</span><span class="stat-val">last</span></div>
+        </div>
+
+        <div>
+          <div class="sidebar-title">Tool Bindings</div>
+          <div class="stat-row"><span class="stat-key">weather-api</span><span class="stat-val">→ http-api</span></div>
+          <div class="stat-row"><span class="stat-key">search-web</span><span class="stat-val">→ http-api</span></div>
+          <div class="stat-row"><span class="stat-key">calc</span><span class="stat-val">→ inline</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============== 03 TRACE ============== -->
+<section class="section">
+  <div class="section-num">03 · TRACE</div>
+  <h2 class="section-title">嵌套执行时间线 · Turn 内可展开 Steps</h2>
+  <p class="section-lead">每个 User Turn 内部可能嵌套多个 Agent Step（tool call 循环）。展开看每个 step 填充了哪个 slot、用了多少 token —— 这是"调试"真正发生的地方。</p>
+
+  <div class="mock">
+    <div class="mock-toolbar">
+      <div class="mock-toolbar-left">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="mock-title">trace · run #042 · weather-agent</span>
+      </div>
+      <div class="mock-actions">
+        <button class="btn">⤓ Export</button>
+        <button class="btn">↻ Replay</button>
+      </div>
+    </div>
+    <div class="trace-mock">
+
+      <!-- TURN 1 -->
+      <div class="turn">
+        <div class="turn-header">
+          <div class="turn-icon user">U</div>
+          <div class="turn-content">
+            <div class="turn-label">Turn 1 · User</div>
+            <div class="turn-msg">上海今天天气怎么样？</div>
+          </div>
+          <div class="turn-meta">5,480 → 7,628 tok</div>
+        </div>
+
+        <div class="turn-steps">
+          <div class="step">
+            <div class="step-card">
+              <div class="step-header">
+                <div class="step-title">
+                  <span class="step-icon decision">🧠</span>
+                  <span class="step-num">Step 1.1</span>
+                </div>
+                <span class="step-action">Model · decision</span>
+              </div>
+              <div class="step-body">
+                <div class="step-row">
+                  <span class="step-key">decided to call</span>
+                  <span class="step-val mono">weather-api(city="上海")</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">slot touched</span>
+                  <span class="step-tag tag-tools">tools[weather-api] loaded</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">token delta</span>
+                  <span class="step-val mono">+1,850</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-card">
+              <div class="step-header">
+                <div class="step-title">
+                  <span class="step-icon tool">⚙️</span>
+                  <span class="step-num">Step 1.2</span>
+                </div>
+                <span class="step-action">Tool · execution</span>
+              </div>
+              <div class="step-body">
+                <div class="step-row">
+                  <span class="step-key">returned</span>
+                  <span class="step-val mono">{temp:25, condition:"sunny", humidity:48%}</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">slot filled</span>
+                  <span class="step-tag tag-httpapi">http-api[weather-result]</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">content</span>
+                  <span class="step-val">"上海当前气温 25°C，晴，湿度 48%"</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">token delta</span>
+                  <span class="step-val mono">+298</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-card">
+              <div class="step-header">
+                <div class="step-title">
+                  <span class="step-icon synthesis">✨</span>
+                  <span class="step-num">Step 1.3</span>
+                </div>
+                <span class="step-action">Model · synthesis</span>
+              </div>
+              <div class="step-body">
+                <div class="step-row">
+                  <span class="step-key">final response</span>
+                  <span class="step-val">"上海今天晴，气温 25°C，湿度 48%，适合外出。"</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">final context</span>
+                  <span class="step-val mono">7,628 tokens</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="turn-final">
+          <span class="turn-final-label">Turn 1 Final</span>
+          <span class="turn-final-msg">上海今天晴，气温 25°C，湿度 48%，适合外出。</span>
+        </div>
+      </div>
+
+      <!-- TURN 2 -->
+      <div class="turn" style="margin-top: 20px;">
+        <div class="turn-header">
+          <div class="turn-icon user">U</div>
+          <div class="turn-content">
+            <div class="turn-label">Turn 2 · User</div>
+            <div class="turn-msg">那明天呢？</div>
+          </div>
+          <div class="turn-meta">7,628 → 9,420 tok</div>
+        </div>
+
+        <div class="turn-steps">
+          <div class="step">
+            <div class="step-card">
+              <div class="step-header">
+                <div class="step-title">
+                  <span class="step-icon decision">🧠</span>
+                  <span class="step-num">Step 2.1</span>
+                </div>
+                <span class="step-action">Model · decision</span>
+              </div>
+              <div class="step-body">
+                <div class="step-row">
+                  <span class="step-key">decided to call</span>
+                  <span class="step-val mono">weather-api(city="上海", day="tomorrow")</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">slot touched</span>
+                  <span class="step-tag tag-tools">tools[weather-api] reused</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">history delta</span>
+                  <span class="step-val mono">+1,240 (turn 1 appended)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-card">
+              <div class="step-header">
+                <div class="step-title">
+                  <span class="step-icon tool">⚙️</span>
+                  <span class="step-num">Step 2.2</span>
+                </div>
+                <span class="step-action">Tool · execution</span>
+              </div>
+              <div class="step-body">
+                <div class="step-row">
+                  <span class="step-key">returned</span>
+                  <span class="step-val mono">{temp:18, condition:"cloudy", rain:30%}</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">slot filled</span>
+                  <span class="step-tag tag-httpapi">http-api[weather-result]</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">strategy</span>
+                  <span class="step-val mono">rolling N=3 → dropped earlier result</span>
+                </div>
+                <div class="step-row">
+                  <span class="step-key">token delta</span>
+                  <span class="step-val mono">+552</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="turn-final">
+          <span class="turn-final-label">Turn 2 Final</span>
+          <span class="turn-final-msg">明天上海多云，气温 18°C，可能有雨，记得带伞。</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ============== 04 COMPARE ============== -->
+<section class="section">
+  <div class="section-num">04 · COMPARE</div>
+  <h2 class="section-title">并排 A/B · 差异一眼看出</h2>
+  <p class="section-lead">同一输入，两套组装并排跑。trace 高亮差异，看哪个 order 让模型输出更准、更省 token、更稳。</p>
+
+  <div class="mock">
+    <div class="mock-toolbar">
+      <div class="mock-toolbar-left">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="mock-title">compare · A vs B · input: "上海天气怎么样"</span>
+      </div>
+      <div class="mock-actions">
+        <button class="btn">⤓ Export Diff</button>
+        <button class="btn btn-primary">▶ Run Both</button>
+      </div>
+    </div>
+    <div class="compare-mock">
+      <div class="compare-grid">
+
+        <!-- A -->
+        <div class="variant">
+          <div class="variant-header">
+            <span class="variant-label">Variant A</span>
+            <span class="variant-name">history → tools</span>
+          </div>
+          <div class="variant-order">
+            <span class="order-chip">rules</span>
+            <span class="order-chip">skills</span>
+            <span class="order-chip warn">history</span>
+            <span class="order-chip warn">tools</span>
+            <span class="order-chip">http-api</span>
+            <span class="order-chip">user</span>
+          </div>
+          <div class="variant-stats">
+            <div class="stat-row"><span class="stat-key">Total tokens</span><span class="stat-val">7,628</span></div>
+            <div class="stat-row"><span class="stat-key">Model</span><span class="stat-val">sonnet-4.5</span></div>
+            <div class="stat-row"><span class="stat-key">Latency</span><span class="stat-val">2.1s</span></div>
+            <div class="stat-row"><span class="stat-key">Tool calls</span><span class="stat-val">1</span></div>
+          </div>
+          <div class="variant-output">
+            "上海今天晴，25°C。"
+          </div>
+        </div>
+
+        <div class="compare-divider">⇄</div>
+
+        <!-- B -->
+        <div class="variant b">
+          <div class="variant-header">
+            <span class="variant-label">Variant B</span>
+            <span class="variant-name">tools → history</span>
+          </div>
+          <div class="variant-order">
+            <span class="order-chip">rules</span>
+            <span class="order-chip">skills</span>
+            <span class="order-chip good">tools</span>
+            <span class="order-chip good">history</span>
+            <span class="order-chip">http-api</span>
+            <span class="order-chip">user</span>
+          </div>
+          <div class="variant-stats">
+            <div class="stat-row"><span class="stat-key">Total tokens</span><span class="stat-val">7,628</span></div>
+            <div class="stat-row"><span class="stat-key">Model</span><span class="stat-val">sonnet-4.5</span></div>
+            <div class="stat-row"><span class="stat-key">Latency</span><span class="stat-val">2.3s</span></div>
+            <div class="stat-row"><span class="stat-key">Tool calls</span><span class="stat-val">1</span></div>
+          </div>
+          <div class="variant-output">
+            "上海今天天气晴朗，气温 25°C，非常适合户外活动。"
+          </div>
+        </div>
+
+      </div>
+
+      <div class="compare-diff">
+        <div class="diff-label">Difference</div>
+        <div class="diff-row">
+          <span class="diff-key">slot order</span>
+          <span class="diff-val">history 和 tools 互换位置</span>
+        </div>
+        <div class="diff-row">
+          <span class="diff-key">output length</span>
+          <span class="diff-val">B 多 12 字（更详细）</span>
+        </div>
+        <div class="diff-row">
+          <span class="diff-key">token count</span>
+          <span class="diff-val">相同</span>
+        </div>
+        <div class="diff-row">
+          <span class="diff-key">latency</span>
+          <span class="diff-val">B +0.2s</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============== 05 STRATEGIES ============== -->
+<section class="section">
+  <div class="section-num">05 · STRATEGIES</div>
+  <h2 class="section-title">弹性 = 可插拔的策略系统</h2>
+  <p class="section-lead">每个 slot 配一个 strategy 决定 token 超额怎么办。固定比例只是最简单的一种 —— 其余三种更适合不同场景。</p>
+
+  <div class="strategy-grid">
+    <div class="strategy-card">
+      <div class="strategy-icon">🎚️</div>
+      <h4>Fixed Ratio</h4>
+      <p>固定 ±N% 弹性。最简单，纯数值。</p>
+      <div class="strategy-example">target 2,000 → range 1,900 ~ 2,100</div>
+    </div>
+    <div class="strategy-card">
+      <div class="strategy-icon">✂️</div>
+      <h4>Priority Truncation</h4>
+      <p>按 slot 优先级截断。rules 不能丢，history 可以丢。</p>
+      <div class="strategy-example">over budget → drop history tail first</div>
+    </div>
+    <div class="strategy-card">
+      <div class="strategy-icon">🔄</div>
+      <h4>Rolling Window</h4>
+      <p>只保留最近 N 条。适合 history、tool results。</p>
+      <div class="strategy-example">over → keep latest 3, drop older</div>
+    </div>
+    <div class="strategy-card">
+      <div class="strategy-icon">📝</div>
+      <h4>Summary Compression</h4>
+      <p>超了调 LLM 摘要旧内容。保住语义，牺牲精度。</p>
+      <div class="strategy-example">over → LLM summarize turns 1~5</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============== 06 STORAGE ============== -->
+<section class="section">
+  <div class="section-num">06 · STORAGE</div>
+  <h2 class="section-title">设计文件 · Git Friendly</h2>
+  <p class="section-lead">模板存为 YAML，git diff 友好。Trace 存本地 SQLite，支持回放和历史查询。</p>
+
+  <div class="storage-grid">
+    <div class="storage-card">
+      <div class="storage-label">design.yaml · weather-agent</div>
+      <pre class="storage-code"><span class="k">name</span>: weather-agent
+<span class="k">model</span>: <span class="s">claude-sonnet-4.5</span>
+<span class="k">context_window</span>: <span class="n">200000</span>
+
+<span class="k">slots</span>:
+  - <span class="k">id</span>: system
+    <span class="k">type</span>: rules
+    <span class="k">budget</span>: <span class="n">1000</span>
+    <span class="k">strategy</span>: fixed
+    <span class="k">elasticity</span>: <span class="n">5</span>
+    <span class="k">position</span>: anchor
+
+  - <span class="k">id</span>: persona
+    <span class="k">type</span>: skills
+    <span class="k">budget</span>: <span class="n">1500</span>
+    <span class="k">strategy</span>: priority
+
+  - <span class="k">id</span>: functions
+    <span class="k">type</span>: tools
+    <span class="k">budget</span>: <span class="n">2000</span>
+    <span class="k">bindings</span>:
+      - weather-api
+      - search-web
+      - calc
+
+  - <span class="k">id</span>: live-data
+    <span class="k">type</span>: http-api
+    <span class="k">budget</span>: <span class="n">2000</span>
+    <span class="k">strategy</span>: rolling
+    <span class="k">rolling_n</span>: <span class="n">3</span>
+
+  - <span class="k">id</span>: conversation
+    <span class="k">type</span>: history
+    <span class="k">budget</span>: <span class="n">2000</span>
+    <span class="k">strategy</span>: summary
+    <span class="k">position</span>: dynamic</pre>
+    </div>
+
+    <div class="storage-card">
+      <div class="storage-label">trace.sqlite · run history</div>
+      <div class="trace-summary">
+        <div class="trace-stat">
+          <span class="trace-stat-label">Total runs</span>
+          <span class="trace-stat-val">42</span>
+        </div>
+        <div class="trace-stat">
+          <span class="trace-stat-label">Avg tokens / turn</span>
+          <span class="trace-stat-val">7,420</span>
+        </div>
+        <div class="trace-stat">
+          <span class="trace-stat-label">Variants tracked</span>
+          <span class="trace-stat-val">3</span>
+        </div>
+        <div class="trace-stat">
+          <span class="trace-stat-label">Storage</span>
+          <span class="trace-stat-val">12 MB</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============== FOOTER ============== -->
+<section class="footer-note">
+  <div class="footer-note-icon">→</div>
+  <div class="footer-note-body">
+    <h4>下一步建议</h4>
+    <p>概念层面已经清晰。下一步可以做两件事之一：<strong>（a）</strong> 用 React Flow / Rete.js 跑一个最简 Compose canvas 的 vertical slice —— 验证拖拽 + slot 编辑 + token 预算条的交互手感；<strong>（b）</strong> 先用 Node + CLI 形式把 Trace 跑通（一个 yaml → 多次 LLM 调用 → trace JSON），确认 trace 数据结构合理，再做 UI。两条路任选其一，我都可以帮你开搞。</p>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

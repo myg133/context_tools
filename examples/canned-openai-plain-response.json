@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-test-plain-001",
+  "object": "chat.completion",
+  "created": 1719196900,
+  "model": "gpt-4o-2024-08-06",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "上海今天天气晴朗，气温 25°C，适合户外活动。"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1100,
+    "completion_tokens": 22,
+    "total_tokens": 1122
+  }
+}

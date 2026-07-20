@@ -1,0 +1,110 @@
+/* Context Tools UI — mirrors sketch.html v0.2 visual language.
+   Cream report palette, serif headlines, sans body, mono for IDs. */
+
+:root {
+  --bg: #f7f5f0;
+  --card: #ffffff;
+  --line: #e9e3d6;
+  --line-soft: #f0ebde;
+  --text: #14171e;
+  --text-mid: #3a4256;
+  --muted: #7c7a72;
+  --primary: #2f6f5e;
+  --primary-soft: rgba(47, 111, 94, 0.08);
+  --primary-mid: rgba(47, 111, 94, 0.18);
+  --accent-warn: #c97b3f;
+  --accent-warn-soft: rgba(201, 123, 63, 0.12);
+  --accent-danger: #b06367;
+  --accent-danger-soft: rgba(176, 99, 103, 0.12);
+  --accent-info: #5a7a9a;
+  --accent-info-soft: rgba(90, 122, 154, 0.12);
+
+  --slot-rules: #8b6f9c;
+  --slot-skills: #c97b3f;
+  --slot-tools: #5a7a9a;
+  --slot-httpapi: #b06367;
+  --slot-history: #2f6f5e;
+  --slot-user: #14171e;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #app {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  background-image:
+    radial-gradient(at 8% 0%, rgba(47,111,94,0.04) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(201,123,63,0.03) 0px, transparent 50%);
+  background-attachment: fixed;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Typography helpers */
+.mono {
+  font-family: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+  font-size: 12.5px;
+}
+
+.serif {
+  font-family: "DM Serif Display", "Georgia", serif;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+}
+
+/* Common UI atoms */
+.btn {
+  padding: 7px 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--text-mid);
+  transition: all 0.15s;
+}
+.btn:hover {
+  border-color: var(--primary-mid);
+  transform: translateY(-1px);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+.btn-primary {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+.btn-primary:hover {
+  background: #245748;
+}
+
+.eyebrow {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--primary);
+  font-weight: 500;
+}
