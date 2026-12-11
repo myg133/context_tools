@@ -64,9 +64,76 @@ cargo run -- usage import
 # Query the token usage — token metrics only
 cargo run -- usage sessions --limit 20
 cargo run -- usage summary
+
+# Inspect the shared provider config (never prints key values)
+cargo run -- config show
+cargo run -- config path
 ```
 
 Sample trace output: [`examples/expected-trace.json`](./examples/expected-trace.json).
+
+## Provider configuration
+
+The CLI and the desktop app share **one** file: `~/.ct/config.toml`
+(same directory as `runs.db`). Without it everything behaves exactly as
+before — Ollama's `http://localhost:11434/v1`, no key, the design's own
+`model:`.
+
+```toml
+default_provider = "deepseek"
+
+[[providers]]
+name          = "deepseek"
+base_url      = "https://api.deepseek.com/v1"
+api_key       = "sk-..."            # either a plaintext key …
+# api_key_env = "DEEPSEEK_API_KEY"   # … or the NAME of an env var (not both)
+default_model = "deepseek-chat"
+models        = ["deepseek-chat", "deepseek-reasoner"]
+
+[[providers]]
+name         = "ollama"
+base_url     = "http://localhost:11434/v1"
+default_model = "qwen2.5:7b"
+models       = ["qwen2.5:7b", "llama3.1:8b"]
+```
+
+`providers` is ordered and `name` must be unique. `models` may be empty —
+the provider then accepts any model id typed by the user.
+
+### Priority
+
+`explicit flag / UI override > config file > environment > built-in default`
+
+The config file deliberately outranks `CT_BASE_URL` / `CT_API_KEY` (the
+file is a deliberate user statement; the env is often global and
+temporary). Model resolution is:
+
+`--model` → `default_model` → `models[0]` → `CT_MODEL` → the design's `model:`
+
+### API keys
+
+Exactly one of `api_key` / `api_key_env` may be set — both together is a
+configuration error, as is an `api_key_env` variable that is missing or
+empty. A provider with neither is legal (local endpoints without auth).
+Keys are never logged, never written to trace JSON, never shown in the
+UI (the Providers page shows a mask such as `sk-…abcd`, and an
+untouched key field is written back unchanged).
+
+`ct run --provider <name>` (and `--base-url` / `--api-key` / `--model`
+overrides) work on top of the file. A missing file is silent; a broken
+file is an error naming the path (and the line, for syntax errors).
+
+### Windows paths in the file
+
+TOML basic strings treat `\` as an escape, so a Windows path must be
+doubled (`"C:\\dir\\x"`) or written as a literal string (`'C:\dir\x'`).
+`base_url` values (`http://…`) are unaffected.
+
+### Test connection (UI)
+
+`GET {base_url}/models` distinguishes four outcomes: reachable,
+authentication rejected (401/403), endpoint missing (404 — reported as
+"cannot verify via /models", *not* as a config error), and unreachable.
 
 ## Architecture
 

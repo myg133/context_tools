@@ -4,6 +4,10 @@
   import StepRow from "./StepRow.svelte";
 
   interface Props {
+    /// Provider name from ~/.ct/config.toml (empty = resolve from the
+    /// config file / env / default).
+    provider: string;
+    /// "This run only" overrides — empty means "use the config".
     apiKey: string;
     baseUrl: string;
     /** Currently loaded design path; used as default for the LEFT arm. */
@@ -15,6 +19,7 @@
   }
 
   let {
+    provider,
     apiKey,
     baseUrl,
     defaultLeftDesign,
@@ -146,8 +151,9 @@
           },
           turn: userInput.trim(),
           history: [],
-          base_url: baseUrl,
-          api_key: apiKey || null,
+          provider: provider || null,
+          base_url: baseUrl.trim() || null,
+          api_key: apiKey.trim() || null,
           max_steps: 8,
         },
         onEvent: channel,

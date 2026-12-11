@@ -1,15 +1,17 @@
 <script lang="ts">
-  import type { Design, Trace, TraceEvent } from "./lib/types";
+  import type { Design, ProviderConfigView, Trace, TraceEvent } from "./lib/types";
   import ComposeView from "./lib/components/ComposeView.svelte";
   import TraceView from "./lib/components/TraceView.svelte";
   import ChatView from "./lib/components/ChatView.svelte";
   import CompareView from "./lib/components/CompareView.svelte";
   import UsageView from "./lib/components/UsageView.svelte";
+  import ProvidersView from "./lib/components/ProvidersView.svelte";
   import HistoryPanel from "./lib/components/HistoryPanel.svelte";
   import { invoke, Channel } from "@tauri-apps/api/core";
   import { open, save } from "@tauri-apps/plugin-dialog";
+  import { onMount } from "svelte";
 
-  type Tab = "compose" | "chat" | "trace" | "compare" | "usage";
+  type Tab = "compose" | "chat" | "trace" | "compare" | "usage" | "providers";
   let activeTab = $state<Tab>("compose");
 
   // Design + trace state.
@@ -37,12 +39,76 @@
   // Turn input for the Compose view's "Run" button.
   let turnInput = $state("");
 
-  // Run config — defaults match the CLI.
-  let baseUrl = $state("http://localhost:11434/v1");
-  let apiKey = $state("");
-  let modelOverride = $state("");
+  // Run config — the *provider* comes from the persisted config file
+  // (~/.ct/config.toml); the three `temp*` fields above the mock
+  // toggle are explicit "this run only" overrides that are never
+  // written back.
+  let providerConfig = $state<ProviderConfigView | null>(null);
+  let configErrorMsg = $state<string | null>(null);
+  let selectedProviderName = $state("");
+  let selectedModel = $state("");
+  let advancedOpen = $state(false);
+  let tempBaseUrl = $state("");
+  let tempApiKey = $state("");
   let useMock = $state(true);
   let mockResponsesJson = $state('{"weather-api": "{\\"temp\\": 25, \\"condition\\": \\"sunny\\"}"}');
+
+  let hasProviders = $derived((providerConfig?.providers.length ?? 0) > 0);
+  let activeProvider = $derived(
+    providerConfig?.providers.find((p) => p.name === selectedProviderName) ?? null,
+  );
+
+  onMount(refreshProviderConfig);
+
+  /// Read the shared config file. A missing file is not an error — the
+  /// Compose view then offers plain fields instead of dropdowns.
+  async function refreshProviderConfig() {
+    try {
+      const view = await invoke<ProviderConfigView>("load_provider_config");
+      configErrorMsg = null;
+      applyProviderConfig(view);
+    } catch (e) {
+      providerConfig = null;
+      configErrorMsg = `provider 配置读取失败：${e}`;
+    }
+  }
+
+  /// Adopt a view (from load or from the Providers page after a save)
+  /// and make sure the current selection still exists.
+  function applyProviderConfig(view: ProviderConfigView) {
+    providerConfig = view;
+    const providers = view.providers;
+    if (providers.length === 0) {
+      selectedProviderName = "";
+      selectedModel = "";
+      return;
+    }
+    if (!providers.some((p) => p.name === selectedProviderName)) {
+      selectedProviderName = view.default_provider ?? providers[0].name;
+    }
+    syncModelWithProvider();
+  }
+
+  /// Keep the model selection inside the active provider's list.
+  function syncModelWithProvider() {
+    const provider = providerConfig?.providers.find((p) => p.name === selectedProviderName);
+    if (!provider) {
+      selectedModel = "";
+      return;
+    }
+    const candidates = [provider.default_model ?? "", ...provider.models].filter(
+      (m) => m.length > 0,
+    );
+    if (!candidates.includes(selectedModel)) {
+      selectedModel = candidates[0] ?? "";
+    }
+  }
+
+  function onProviderPicked(name: string) {
+    selectedProviderName = name;
+    selectedModel = "";
+    syncModelWithProvider();
+  }
 
   // Status / errors.
   let running = $state(false);
@@ -250,9 +316,10 @@
           design_path: designPath,
           turn: turnInput,
           history: [],
-          base_url: baseUrl,
-          api_key: apiKey || null,
-          model: modelOverride || design.model,
+          provider: selectedProviderName || null,
+          base_url: tempBaseUrl.trim() || null,
+          api_key: tempApiKey.trim() || null,
+          model: selectedModel,
           mock: useMock,
           mock_responses: mockResponses,
           max_steps: 8,
@@ -321,7 +388,7 @@
     designPath = null;
     design = {
       name: "Untitled",
-      model: modelOverride || "gpt-4o-mini",
+      model: selectedModel || "gpt-4o-mini",
       context_window: 128_000,
       slots: [
         {
@@ -416,6 +483,16 @@
       >
         Usage
       </button>
+      <button
+        class="tab"
+        class:active={activeTab === "providers"}
+        onclick={() => {
+          activeTab = "providers";
+          refreshProviderConfig();
+        }}
+      >
+        Providers
+      </button>
     </nav>
 
     <div class="actions">
@@ -476,22 +553,102 @@
           </div>
 
           <div class="run-config">
-            <label class="cfg-row">
-              <span class="cfg-key">base url</span>
-              <input class="mono" type="text" bind:value={baseUrl} />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-key">api key</span>
-              <input class="mono" type="password" bind:value={apiKey} placeholder="(env CT_API_KEY)" />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-key">model</span>
-              <input class="mono" type="text" bind:value={modelOverride} placeholder={design.model} />
-            </label>
-            <label class="cfg-row">
-              <span class="cfg-key">mock tools</span>
-              <input type="checkbox" bind:checked={useMock} />
-            </label>
+            {#if configErrorMsg}
+              <p class="cfg-note error mono">{configErrorMsg}</p>
+            {/if}
+
+            {#if hasProviders}
+              <label class="cfg-row">
+                <span class="cfg-key">provider</span>
+                <select
+                  class="mono"
+                  bind:value={selectedProviderName}
+                  onchange={(e) => onProviderPicked((e.target as HTMLSelectElement).value)}
+                >
+                  {#each providerConfig?.providers ?? [] as p (p.name)}
+                    <option value={p.name}>{p.name} · {p.base_url}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="cfg-row">
+                <span class="cfg-key">model</span>
+                {#if activeProvider && activeProvider.models.length > 0}
+                  <select class="mono" bind:value={selectedModel}>
+                    {#each activeProvider.models as m (m)}
+                      <option value={m}>{m}</option>
+                    {/each}
+                  </select>
+                {:else}
+                  <input class="mono" type="text" bind:value={selectedModel} placeholder={design.model} />
+                {/if}
+              </label>
+              <label class="cfg-row">
+                <span class="cfg-key">mock tools</span>
+                <input type="checkbox" bind:checked={useMock} />
+              </label>
+              <button class="cfg-toggle" onclick={() => (advancedOpen = !advancedOpen)}>
+                {advancedOpen ? "▾" : "▸"} 高级覆盖 · 仅本次生效
+              </button>
+
+              {#if advancedOpen}
+                <label class="cfg-row full">
+                  <span class="cfg-key">base url 覆盖</span>
+                  <input
+                    class="mono"
+                    type="text"
+                    bind:value={tempBaseUrl}
+                    placeholder={activeProvider?.base_url ?? "（跟随所选 provider）"}
+                  />
+                </label>
+                <label class="cfg-row full">
+                  <span class="cfg-key">api key 覆盖</span>
+                  <input
+                    class="mono"
+                    type="password"
+                    autocomplete="off"
+                    bind:value={tempApiKey}
+                    placeholder={activeProvider?.has_api_key || activeProvider?.key_mode === "env"
+                      ? "（已由配置提供，留空即使用）"
+                      : "（配置里没有 key，留空表示不带鉴权）"}
+                  />
+                </label>
+                <p class="cfg-note">
+                  以上覆盖只作用于本次运行，<strong>不会写回</strong> ~/.ct/config.toml。
+                </p>
+              {/if}
+            {:else}
+              <p class="cfg-note full">
+                未配置 provider —— 使用下面的临时连接设置（本次运行有效）。
+                到
+                <button class="link" onclick={() => { activeTab = "providers"; refreshProviderConfig(); }}>
+                  Providers
+                </button>
+                页可持久化。
+              </p>
+              <label class="cfg-row">
+                <span class="cfg-key">base url</span>
+                <input class="mono" type="text" bind:value={tempBaseUrl} placeholder="http://localhost:11434/v1" />
+              </label>
+              <label class="cfg-row">
+                <span class="cfg-key">api key</span>
+                <input
+                  class="mono"
+                  type="password"
+                  autocomplete="off"
+                  bind:value={tempApiKey}
+                  placeholder="（无 key — 本地端点通常无需鉴权）"
+                />
+              </label>
+              <label class="cfg-row">
+                <span class="cfg-key">model</span>
+                <input class="mono" type="text" bind:value={selectedModel} placeholder={design.model} />
+              </label>
+              <label class="cfg-row">
+                <span class="cfg-key">mock tools</span>
+                <input type="checkbox" bind:checked={useMock} />
+              </label>
+            {/if}
+
             {#if useMock}
               <label class="cfg-row full">
                 <span class="cfg-key">mock responses (JSON)</span>
@@ -537,12 +694,20 @@
       {/if}
     {:else if activeTab === "usage"}
       <UsageView />
+    {:else if activeTab === "providers"}
+      <ProvidersView
+        config={providerConfig}
+        loadError={configErrorMsg}
+        onSaved={applyProviderConfig}
+        onRefresh={refreshProviderConfig}
+      />
     {:else if activeTab === "compare"}
       <CompareView
-        {apiKey}
-        {baseUrl}
+        provider={selectedProviderName}
+        apiKey={tempApiKey}
+        baseUrl={tempBaseUrl}
         defaultLeftDesign={designPath}
-        defaultLeftModel={modelOverride || (design?.model ?? "")}
+        defaultLeftModel={selectedModel || (design?.model ?? "")}
         {useMock}
         {mockResponsesJson}
       />
@@ -550,9 +715,10 @@
       <ChatView
         designPath={designPath}
         design={design}
-        apiKey={apiKey}
-        baseUrl={baseUrl}
-        modelOverride={modelOverride}
+        provider={selectedProviderName}
+        apiKey={tempApiKey}
+        baseUrl={tempBaseUrl}
+        modelOverride={selectedModel}
         useMock={useMock}
         mockResponsesJson={mockResponsesJson}
         onSwitchToTrace={(t) => {
@@ -784,5 +950,52 @@
     outline: none;
     resize: vertical;
     font-family: "JetBrains Mono", monospace;
+  }
+  .cfg-row select {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: white;
+    font-size: 11.5px;
+    outline: none;
+  }
+  .cfg-note {
+    grid-column: span 4;
+    margin: 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .cfg-note.full {
+    grid-column: span 4;
+  }
+  .cfg-note.error {
+    color: var(--accent-danger);
+  }
+  .cfg-toggle {
+    justify-self: start;
+    align-self: center;
+    padding: 3px 10px;
+    border: 1px dashed var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .cfg-toggle:hover {
+    color: var(--primary);
+    border-color: var(--primary-mid);
+  }
+  .link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--primary);
+    font-size: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
 </style>

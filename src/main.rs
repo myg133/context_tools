@@ -19,6 +19,10 @@ use clap::{Parser, Subcommand};
 
 use context_tools::executor::{HttpExecutor, MockExecutor, ToolExecutor};
 use context_tools::llm::{LlmAdapter, OpenAiAdapter};
+use context_tools::provider_config::{
+    default_config_path, load_config, resolve_endpoint, resolve_model, to_view, EndpointOverrides,
+    ProcessEnv,
+};
 use context_tools::tool_loop::ToolLoop;
 use context_tools::usage::{MCodeRuntimeDb, UsageSource};
 use context_tools::{load_design, SlotKind, Store};
@@ -53,6 +57,15 @@ enum Command {
         history: Option<String>,
         #[arg(long)]
         tools: Option<String>,
+        /// Provider name from ~/.ct/config.toml (picks the model /
+        /// default model this trace is assembled for).
+        #[arg(long)]
+        provider: Option<String>,
+        /// Model id override. Fallback order: this flag, the provider's
+        /// `default_model`, its `models[0]`, env `CT_MODEL`, then the
+        /// design's `model:` field.
+        #[arg(long)]
+        model: Option<String>,
         #[arg(long, default_value_t = true)]
         pretty: bool,
     },
@@ -68,16 +81,22 @@ enum Command {
         /// Past turns as JSON: `[{"user":"...","assistant":"..."}, ...]`.
         #[arg(long)]
         history: Option<String>,
-        /// LLM endpoint. Defaults to env CT_BASE_URL or
-        /// `http://localhost:11434/v1` (Ollama).
-        #[arg(long, env = "CT_BASE_URL", default_value = "http://localhost:11434/v1")]
-        base_url: String,
-        /// LLM API key. Defaults to env CT_API_KEY. NEVER logged.
-        #[arg(long, env = "CT_API_KEY")]
+        /// Provider name from ~/.ct/config.toml. Defaults to the
+        /// file's `default_provider`, then to its first provider.
+        #[arg(long)]
+        provider: Option<String>,
+        /// LLM endpoint. Fallback order: this flag, the config file,
+        /// env CT_BASE_URL, then `http://localhost:11434/v1` (Ollama).
+        #[arg(long)]
+        base_url: Option<String>,
+        /// LLM API key. Fallback order: this flag, the config file,
+        /// env CT_API_KEY. NEVER logged.
+        #[arg(long)]
         api_key: Option<String>,
-        /// Model id sent in the request body. Defaults to env CT_MODEL
-        /// or the design's `model:` field.
-        #[arg(long, env = "CT_MODEL")]
+        /// Model id sent in the request body. Fallback order: this
+        /// flag, the provider's `default_model`, its `models[0]`,
+        /// env CT_MODEL, then the design's `model:` field.
+        #[arg(long)]
         model: Option<String>,
         /// Use MockExecutor (canned tool responses) instead of HTTP.
         /// `--mock-responses <file>` points at a JSON object
@@ -106,6 +125,31 @@ enum Command {
         #[command(subcommand)]
         command: UsageCommand,
     },
+
+    /// Inspect the shared provider configuration (~/.ct/config.toml).
+    /// Secrets are never printed — only whether a key is configured.
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+}
+
+/// Sub-commands of `ct config`.
+#[derive(Subcommand, Debug)]
+enum ConfigCommand {
+    /// Show the config file, its providers, and what a run would
+    /// resolve to (key values are never displayed).
+    Show {
+        /// Resolve as if this provider had been selected.
+        #[arg(long)]
+        provider: Option<String>,
+        /// Emit JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Print the config file path only.
+    Path,
 }
 
 /// Sub-commands of `ct usage`.
@@ -168,12 +212,23 @@ async fn main() -> Result<()> {
             turn,
             history,
             tools,
+            provider,
+            model,
             pretty,
-        } => cmd_trace(&design, &turn, history.as_deref(), tools.as_deref(), pretty),
+        } => cmd_trace(
+            &design,
+            &turn,
+            history.as_deref(),
+            tools.as_deref(),
+            provider.as_deref(),
+            model.as_deref(),
+            pretty,
+        ),
         Command::Run {
             design,
             turn,
             history,
+            provider,
             base_url,
             api_key,
             model,
@@ -188,7 +243,8 @@ async fn main() -> Result<()> {
                     design: &design,
                     turn: &turn,
                     history: history.as_deref(),
-                    base_url: &base_url,
+                    provider: provider.as_deref(),
+                    base_url: base_url.as_deref(),
                     api_key: api_key.as_deref(),
                     model: model.as_deref(),
                     mock,
@@ -201,6 +257,7 @@ async fn main() -> Result<()> {
             .await
         }
         Command::Usage { command } => cmd_usage(command),
+        Command::Config { command } => cmd_config(command),
     }
 }
 
@@ -313,6 +370,107 @@ fn cmd_usage_summary(db: Option<&PathBuf>, json: bool) -> Result<()> {
     Ok(())
 }
 
+/// Dispatch the `ct config` sub-commands.
+fn cmd_config(command: ConfigCommand) -> Result<()> {
+    match command {
+        ConfigCommand::Path => {
+            println!("{}", default_config_path().display());
+            Ok(())
+        }
+        ConfigCommand::Show { provider, json } => cmd_config_show(provider.as_deref(), json),
+    }
+}
+
+/// `ct config show` — explicit evidence of whether the config file was
+/// loaded and what a run would use. Never prints a key value.
+fn cmd_config_show(provider: Option<&str>, json: bool) -> Result<()> {
+    let path = default_config_path();
+    let config = load_config(&path)?;
+    let view = to_view(config.as_ref(), &path);
+
+    // A bad credential reference (unset `api_key_env`) is reported
+    // inline instead of aborting — this command is a diagnostic.
+    let resolved = resolve_endpoint(
+        config.as_ref(),
+        Some(&path),
+        &EndpointOverrides {
+            provider,
+            ..Default::default()
+        },
+        &ProcessEnv,
+    );
+
+    if json {
+        let payload = serde_json::json!({
+            "path": view.path,
+            "exists": view.exists,
+            "default_provider": view.default_provider,
+            "providers": view.providers,
+            "selected": resolved.as_ref().ok().map(|r| serde_json::json!({
+                "provider": r.provider,
+                "base_url": r.base_url,
+                "model": r.model,
+                "api_key": r.key_presence(),
+            })),
+            "error": resolved.as_ref().err().map(|e| e.to_string()),
+        });
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+        return Ok(());
+    }
+
+    println!("config file : {}", view.path);
+    println!(
+        "status      : {}",
+        if view.exists {
+            format!("loaded ({} provider(s))", view.providers.len())
+        } else {
+            "not found — using built-in defaults".to_string()
+        }
+    );
+    println!(
+        "default     : {}",
+        view.default_provider.as_deref().unwrap_or("<first provider>")
+    );
+    if view.providers.is_empty() {
+        println!("providers   : <none>");
+    } else {
+        println!("providers   :");
+        for p in &view.providers {
+            let key = match p.key_mode.as_str() {
+                "plain" => format!(
+                    "plain ({})",
+                    p.api_key_masked.as_deref().unwrap_or("••••")
+                ),
+                "env" => format!("env {}", p.api_key_env.as_deref().unwrap_or("?")),
+                "conflict" => "conflict (api_key + api_key_env)".to_string(),
+                _ => "none".to_string(),
+            };
+            println!(
+                "  - {:<12} {:<32} models={}  key={}",
+                p.name,
+                p.base_url,
+                p.models.len(),
+                key
+            );
+        }
+    }
+
+    println!("--- resolved for this run ---");
+    match resolved {
+        Ok(r) => {
+            println!("provider    : {}", r.provider.as_deref().unwrap_or("<none>"));
+            println!("base_url    : {}", r.base_url);
+            println!("api key     : {}", r.key_presence());
+            println!(
+                "model       : {}",
+                r.model.as_deref().unwrap_or("<design YAML>")
+            );
+        }
+        Err(e) => println!("error       : {}", e),
+    }
+    Ok(())
+}
+
 fn cmd_validate(file: &PathBuf) -> Result<()> {
     let design = load_design(file)?;
 
@@ -376,12 +534,31 @@ fn cmd_trace(
     user_input: &str,
     history_json: Option<&str>,
     tools_json: Option<&str>,
+    provider: Option<&str>,
+    model: Option<&str>,
     pretty: bool,
 ) -> Result<()> {
     use context_tools::assembler::assemble;
     use context_tools::trace::Turn;
 
     let design = load_design(design_path)?;
+
+    // Same model chain as `ct run` (config file and providers are
+    // shared), but the endpoint is irrelevant here: a trace is pure
+    // local assembly, so no credential is ever resolved.
+    let config_path = default_config_path();
+    let config = load_config(&config_path)?;
+    let resolved_model = resolve_model(
+        config.as_ref(),
+        Some(&config_path),
+        provider,
+        model,
+        &ProcessEnv,
+    )?;
+    let mut design = design;
+    if let Some(m) = resolved_model {
+        design.model = m;
+    }
 
     let history: Vec<Turn> = match history_json {
         Some(s) => serde_json::from_str(s)
@@ -431,7 +608,8 @@ struct RunArgs<'a> {
     design: &'a PathBuf,
     turn: &'a str,
     history: Option<&'a str>,
-    base_url: &'a str,
+    provider: Option<&'a str>,
+    base_url: Option<&'a str>,
     api_key: Option<&'a str>,
     model: Option<&'a str>,
     mock: bool,
@@ -444,7 +622,7 @@ struct RunArgs<'a> {
 async fn cmd_run(args: RunArgs<'_>) -> Result<()> {
     use context_tools::trace::Turn;
 
-    let design = load_design(args.design).context("loading design")?;
+    let mut design = load_design(args.design).context("loading design")?;
 
     let history: Vec<Turn> = match args.history {
         Some(s) => serde_json::from_str(s)
@@ -452,14 +630,39 @@ async fn cmd_run(args: RunArgs<'_>) -> Result<()> {
         None => Vec::new(),
     };
 
-    // Apply model override (CLI flag wins over design default).
-    let mut design = design;
-    if let Some(m) = args.model {
-        design.model = m.to_string();
+    // Endpoint / credential / model: explicit flag > config file >
+    // environment > built-in default (see `provider_config`). A
+    // missing or broken `~/.ct/config.toml` is reported with the file
+    // path; it is never silently treated as empty.
+    let config_path = default_config_path();
+    let config = load_config(&config_path)?;
+    let resolved = resolve_endpoint(
+        config.as_ref(),
+        Some(&config_path),
+        &EndpointOverrides {
+            provider: args.provider,
+            base_url: args.base_url,
+            api_key: args.api_key,
+            model: args.model,
+        },
+        &ProcessEnv,
+    )?;
+
+    tracing::debug!(
+        provider = resolved.provider.as_deref().unwrap_or("<none>"),
+        base_url = %resolved.base_url,
+        config_file = %config_path.display(),
+        config_loaded = config.is_some(),
+        api_key = resolved.key_presence(),
+        "resolved LLM endpoint"
+    );
+
+    if let Some(model) = resolved.model.clone() {
+        design.model = model;
     }
 
-    // Adapter.
-    let adapter = OpenAiAdapter::new(args.base_url, args.api_key.map(String::from))
+    // Adapter. The key travels only in the Authorization header.
+    let adapter = OpenAiAdapter::new(resolved.base_url.clone(), resolved.api_key.clone())
         .with_timeout(Duration::from_millis(args.timeout_ms));
 
     // Executor: either Mock or HTTP.

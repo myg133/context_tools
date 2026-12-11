@@ -5,6 +5,10 @@
   interface Props {
     designPath: string | null;
     design: { name: string; model: string; context_window: number } | null;
+    /// Provider name from ~/.ct/config.toml (empty = resolve from the
+    /// config file / env / default).
+    provider: string;
+    /// "This run only" overrides — empty means "use the config".
     apiKey: string;
     baseUrl: string;
     modelOverride: string;
@@ -16,6 +20,7 @@
   let {
     designPath,
     design,
+    provider,
     apiKey,
     baseUrl,
     modelOverride,
@@ -259,9 +264,10 @@
           conversation_id: activeConvId,
           design_path: designPath,
           turn: userInput,
-          base_url: baseUrl,
-          api_key: apiKey || null,
-          model: modelOverride || design.model,
+          provider: provider || null,
+          base_url: baseUrl.trim() || null,
+          api_key: apiKey.trim() || null,
+          model: modelOverride,
           mock: useMock,
           mock_responses: mockResponses,
           max_steps: 8,

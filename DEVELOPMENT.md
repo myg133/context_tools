@@ -137,8 +137,9 @@ run_compare, CompareArm, CompareArmSpec, DiffSummary
 | HTTP client | reqwest 0.12 (rustls-tls, json) | Cross-platform, no system OpenSSL dep |
 | BPE tokenizer | tiktoken-rs 0.7 | Matches OpenAI token counts |
 | YAML | serde_yml 0.0.12 | Maintained fork of serde_yaml |
+| Config file | toml 0.9 | `~/.ct/config.toml` (providers + models); 0.8 is blocked by the desktop lock's `toml_datetime =0.6.3` pin |
 | Time | chrono (clock + serde) | ISO 8601 timestamps in trace |
-| CLI | clap 4 (derive + env) | Subcommand + env-var fallback |
+| CLI | clap 4 (derive) | Subcommand dispatch; `CT_*` env vars are resolved in `provider_config` (config file outranks env) |
 | Errors | anyhow | MVP; move to thiserror if failure modes stabilize |
 | Logging | tracing + tracing-subscriber (env-filter) | |
 | Frontend | Svelte 5 (runes) + Vite + TypeScript | User-chosen |

@@ -227,3 +227,55 @@ export interface ImportStats {
   skipped: number;
   sessions: number;
 }
+
+// ---------------------------------------------------------------------------
+// Provider configuration (~/.ct/config.toml, REQ-003).
+//
+// The backend never sends a key value — only `api_key_masked`. A save
+// therefore sends `{ mode: "keep" }` when the user did not touch the
+// key field, and the backend copies the stored value verbatim.
+// ---------------------------------------------------------------------------
+
+export type ProviderKeyMode = "plain" | "env" | "none" | "conflict";
+
+export interface ProviderView {
+  name: string;
+  base_url: string;
+  default_model: string | null;
+  models: string[];
+  key_mode: ProviderKeyMode;
+  /** Env var *name* (not a secret) when `key_mode === "env"`. */
+  api_key_env: string | null;
+  /** e.g. `sk-…abcd` — never the real key. */
+  api_key_masked: string | null;
+  has_api_key: boolean;
+}
+
+export interface ProviderConfigView {
+  path: string;
+  exists: boolean;
+  default_provider: string | null;
+  providers: ProviderView[];
+}
+
+export type ApiKeyInput =
+  | { mode: "keep" }
+  | { mode: "plain"; value: string }
+  | { mode: "env"; variable: string }
+  | { mode: "none" };
+
+export interface ProviderDraft {
+  name: string;
+  base_url: string;
+  default_model: string | null;
+  models: string[];
+  api_key: ApiKeyInput;
+}
+
+/// `GET {base_url}/models` outcome. Four distinguishable results —
+/// `endpoint_unavailable` (404) is explicitly not a config error.
+export type ConnectionProbe =
+  | { result: "success"; model_count: number | null }
+  | { result: "auth_failed"; status: number }
+  | { result: "endpoint_unavailable"; status: number }
+  | { result: "network_error"; message: string };

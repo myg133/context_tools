@@ -27,6 +27,9 @@ fn main() {
             commands::usage_sessions,
             commands::usage_by_dimension,
             commands::usage_import,
+            commands::load_provider_config,
+            commands::save_provider_config,
+            commands::test_provider_connection,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

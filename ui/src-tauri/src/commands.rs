@@ -17,10 +17,53 @@ use tracing;
 
 use context_tools::executor::{HttpExecutor, MockExecutor, ToolExecutor};
 use context_tools::llm::{LlmAdapter, OpenAiAdapter};
+use context_tools::provider_config::{
+    self, default_config_path, load_config, resolve_api_key, resolve_endpoint, to_view,
+    ConnectionProbe, EndpointOverrides, ProcessEnv, ProviderConfigView, ProviderDraft,
+    ResolvedEndpoint,
+};
 use context_tools::tool_loop::ToolLoop;
 use context_tools::trace::Turn;
 use context_tools::usage::UsageSource;
 use context_tools::Design;
+
+/// `None` for empty/whitespace — the UI sends `""` for "not set".
+fn non_empty(value: &str) -> Option<&str> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+/// Resolve endpoint + credential + model for one run.
+///
+/// Same chain as `ct run`: explicit (UI "this run only" fields) >
+/// `~/.ct/config.toml` > `CT_*` environment > built-in default. A
+/// broken config file surfaces as a string error, never a panic and
+/// never a silent fallback.
+fn resolve_for_run(
+    provider: Option<&str>,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+    model: Option<&str>,
+) -> Result<ResolvedEndpoint, String> {
+    let path = default_config_path();
+    let config = load_config(&path).map_err(|e| e.to_string())?;
+    resolve_endpoint(
+        config.as_ref(),
+        Some(&path),
+        &EndpointOverrides {
+            provider,
+            base_url,
+            api_key,
+            model,
+        },
+        &ProcessEnv,
+    )
+    .map_err(|e| e.to_string())
+}
 
 /// One saved turn from the frontend, mirroring the Rust Turn type
 /// (kept separate so the frontend can send history as JSON without
@@ -34,15 +77,24 @@ pub struct TurnDto {
 /// RunConfig as sent from the frontend. Fields mirror the `ct run`
 /// CLI args; the UI assembles this and we translate it into a
 /// ToolLoop + executor pair.
+///
+/// `provider` names an entry in `~/.ct/config.toml`; `base_url` /
+/// `api_key` / `model` are the "this run only" overrides (an explicit
+/// override always outranks the config file). Empty/absent means
+/// "resolve from the config file, then the environment".
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunConfig {
     pub design_path: String,
     pub turn: String,
     #[serde(default)]
     pub history: Vec<TurnDto>,
-    pub base_url: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
     #[serde(default)]
     pub api_key: Option<String>,
+    #[serde(default)]
     pub model: String,
     #[serde(default)]
     pub mock: bool,
@@ -93,9 +145,16 @@ pub async fn run_turn(config: RunConfig) -> Result<RunResult, String> {
     let mut design = context_tools::load_design(&design_path)
         .map_err(|e| format!("loading design: {}", e))?;
 
-    // CLI-level model override (the design's own `model:` is the default).
-    if !config.model.is_empty() {
-        design.model = config.model.clone();
+    // Endpoint / credential / model: explicit > config file > env >
+    // built-in default.
+    let resolved = resolve_for_run(
+        config.provider.as_deref(),
+        config.base_url.as_deref(),
+        config.api_key.as_deref(),
+        non_empty(&config.model),
+    )?;
+    if let Some(model) = resolved.model.clone() {
+        design.model = model;
     }
 
     // Translate DTO history into the library's Turn type.
@@ -109,7 +168,7 @@ pub async fn run_turn(config: RunConfig) -> Result<RunResult, String> {
         .collect();
 
     // Adapter — API key is forwarded but never logged.
-    let adapter = OpenAiAdapter::new(&config.base_url, config.api_key.clone())
+    let adapter = OpenAiAdapter::new(resolved.base_url.clone(), resolved.api_key.clone())
         .with_timeout(std::time::Duration::from_millis(config.timeout_ms));
 
     // Executor — Mock or HTTP depending on the config.
@@ -157,8 +216,14 @@ pub async fn run_turn_stream(
     let design_path = PathBuf::from(&config.design_path);
     let mut design = context_tools::load_design(&design_path)
         .map_err(|e| format!("loading design: {}", e))?;
-    if !config.model.is_empty() {
-        design.model = config.model.clone();
+    let resolved = resolve_for_run(
+        config.provider.as_deref(),
+        config.base_url.as_deref(),
+        config.api_key.as_deref(),
+        non_empty(&config.model),
+    )?;
+    if let Some(model) = resolved.model.clone() {
+        design.model = model;
     }
     let history: Vec<Turn> = config
         .history
@@ -169,7 +234,7 @@ pub async fn run_turn_stream(
         })
         .collect();
 
-    let adapter = OpenAiAdapter::new(config.base_url, config.api_key)
+    let adapter = OpenAiAdapter::new(resolved.base_url.clone(), resolved.api_key.clone())
         .with_timeout(std::time::Duration::from_millis(config.timeout_ms));
 
     let result = if config.mock {
@@ -334,8 +399,12 @@ pub struct SendMessageArgs {
     pub conversation_id: i64,
     pub design_path: String,
     pub turn: String,
-    pub base_url: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
     pub api_key: Option<String>,
+    #[serde(default)]
     pub model: String,
     pub mock: bool,
     #[serde(default)]
@@ -367,8 +436,14 @@ pub async fn send_message_stream(
     let design_path = PathBuf::from(&args.design_path);
     let mut design = context_tools::load_design(&design_path)
         .map_err(|e| format!("loading design: {}", e))?;
-    if !args.model.is_empty() {
-        design.model = args.model.clone();
+    let resolved = resolve_for_run(
+        args.provider.as_deref(),
+        args.base_url.as_deref(),
+        args.api_key.as_deref(),
+        non_empty(&args.model),
+    )?;
+    if let Some(model) = resolved.model.clone() {
+        design.model = model;
     }
 
     // Open the store and the session.
@@ -397,7 +472,7 @@ pub async fn send_message_stream(
         .flat_map(|s| s.tools.clone())
         .collect();
 
-    let adapter = OpenAiAdapter::new(args.base_url.clone(), args.api_key.clone())
+    let adapter = OpenAiAdapter::new(resolved.base_url.clone(), resolved.api_key.clone())
         .with_timeout(std::time::Duration::from_millis(args.timeout_ms));
 
     let result = if args.mock {
@@ -652,7 +727,10 @@ pub struct RunCompareArgs {
     pub right: CompareArmConfig,
     pub turn: String,
     pub history: Vec<TurnDto>,
-    pub base_url: String,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
     pub api_key: Option<String>,
     #[serde(default = "default_max_steps")]
     pub max_steps: usize,
@@ -669,13 +747,25 @@ pub async fn run_compare_stream(
     args: RunCompareArgs,
     on_event: tauri::ipc::Channel<context_tools::trace::CompareEvent>,
 ) -> Result<(), String> {
+    // Resolve the shared endpoint once; each arm may still pin its own
+    // model (`left.model` / `right.model`), which the chain treats as
+    // an explicit override.
+    let resolved = resolve_for_run(
+        args.provider.as_deref(),
+        args.base_url.as_deref(),
+        args.api_key.as_deref(),
+        None,
+    )?;
+
     // Resolve the two designs.
     let left_design = {
         let p = PathBuf::from(&args.left.design_path);
         let mut d = context_tools::load_design(&p)
             .map_err(|e| format!("loading left design {}: {}", args.left.design_path, e))?;
-        if !args.left.model.is_empty() {
-            d.model = args.left.model.clone();
+        if let Some(model) = non_empty(&args.left.model) {
+            d.model = model.to_string();
+        } else if let Some(model) = resolved.model.clone() {
+            d.model = model;
         }
         d
     };
@@ -683,8 +773,10 @@ pub async fn run_compare_stream(
         let p = PathBuf::from(&args.right.design_path);
         let mut d = context_tools::load_design(&p)
             .map_err(|e| format!("loading right design {}: {}", args.right.design_path, e))?;
-        if !args.right.model.is_empty() {
-            d.model = args.right.model.clone();
+        if let Some(model) = non_empty(&args.right.model) {
+            d.model = model.to_string();
+        } else if let Some(model) = resolved.model.clone() {
+            d.model = model;
         }
         d
     };
@@ -705,11 +797,11 @@ pub async fn run_compare_stream(
     // is not dyn-compatible (uses Rust's stable `async fn`), we unify
     // Mock + Http into a single concrete `CompareExecutor` enum that
     // implements the trait once.
-    let left_adapter = OpenAiAdapter::new(args.base_url.clone(), args.api_key.clone())
+    let left_adapter = OpenAiAdapter::new(resolved.base_url.clone(), resolved.api_key.clone())
         .with_timeout(std::time::Duration::from_millis(args.left.timeout_ms));
     let left_exec = build_compare_executor(&left_design, &args.left);
 
-    let right_adapter = OpenAiAdapter::new(args.base_url.clone(), args.api_key.clone())
+    let right_adapter = OpenAiAdapter::new(resolved.base_url.clone(), resolved.api_key.clone())
         .with_timeout(std::time::Duration::from_millis(args.right.timeout_ms));
     let right_exec = build_compare_executor(&right_design, &args.right);
 
@@ -826,4 +918,96 @@ fn build_compare_executor(
                 .with_timeout(std::time::Duration::from_millis(cfg.timeout_ms)),
         )
     }
+}
+
+// =============================================================================
+// Provider configuration commands (REQ-003).
+//
+// The UI never receives a key value: `load_provider_config` returns
+// `ProviderView`, which carries a mask at most. Saves merge by name, so
+// an untouched key field is carried over verbatim.
+// =============================================================================
+
+/// Read `~/.ct/config.toml` for the Providers page.
+///
+/// A missing file is not an error (`exists: false`); a broken file is
+/// (`Err` with the path and, for syntax errors, the line). Keys are
+/// returned masked only.
+#[command]
+pub async fn load_provider_config() -> Result<ProviderConfigView, String> {
+    let path = default_config_path();
+    let config = load_config(&path).map_err(|e| e.to_string())?;
+    Ok(to_view(config.as_ref(), &path))
+}
+
+/// Payload of [`save_provider_config`].
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ConfigSaveRequest {
+    #[serde(default)]
+    pub default_provider: Option<String>,
+    pub providers: Vec<ProviderDraft>,
+}
+
+/// Validate and atomically write `~/.ct/config.toml`, returning the
+/// refreshed view. Validation failing means nothing is written.
+#[command]
+pub async fn save_provider_config(
+    request: ConfigSaveRequest,
+) -> Result<ProviderConfigView, String> {
+    let path = default_config_path();
+    let existing = load_config(&path).map_err(|e| e.to_string())?;
+    let merged = provider_config::apply_drafts(
+        existing.as_ref(),
+        request.default_provider,
+        &request.providers,
+    );
+    provider_config::save_config(&path, &merged).map_err(|e| e.to_string())?;
+    Ok(to_view(Some(&merged), &path))
+}
+
+/// Payload of [`test_provider_connection`]: the unsaved draft, so a
+/// provider can be tried before it is stored.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct TestConnectionRequest {
+    pub provider: ProviderDraft,
+    #[serde(default = "default_probe_timeout_ms")]
+    pub timeout_ms: u64,
+}
+
+fn default_probe_timeout_ms() -> u64 {
+    10_000
+}
+
+/// Probe `GET {base_url}/models` for a provider draft.
+///
+/// A 404 is reported as `endpoint_unavailable` ("cannot verify via
+/// /models"), explicitly **not** as a configuration error — some
+/// OpenAI-compatible servers do not implement `/models`.
+#[command]
+pub async fn test_provider_connection(
+    request: TestConnectionRequest,
+) -> Result<ConnectionProbe, String> {
+    let path = default_config_path();
+    let existing = load_config(&path).map_err(|e| e.to_string())?;
+    let merged = provider_config::apply_drafts(
+        existing.as_ref(),
+        None,
+        std::slice::from_ref(&request.provider),
+    );
+    let provider = merged
+        .providers
+        .first()
+        .ok_or_else(|| "no provider supplied".to_string())?;
+
+    // Resolve the key exactly like a run would (env refs included).
+    let api_key = resolve_api_key(provider, &ProcessEnv).map_err(|e| e.to_string())?;
+
+    Ok(provider_config::probe_connection(
+        &provider.base_url,
+        api_key.as_deref(),
+        std::time::Duration::from_millis(request.timeout_ms),
+    )
+    .await)
 }

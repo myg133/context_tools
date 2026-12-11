@@ -16,6 +16,7 @@ pub mod store;
 pub mod multi_turn;
 pub mod compare;
 pub mod usage;
+pub mod provider_config;
 
 pub use types::{Design, Position, Slot, SlotKind, Strategy, ToolSpec};
 pub use trace::{
@@ -45,4 +46,12 @@ pub use multi_turn::MultiTurnSession;
 pub use usage::{
     AgentSource, DimensionUsage, ImportStats, MCodeRuntimeDb, SessionRecord, SessionUsage,
     SelfRuns, TokenTotals, UsageDimension, UsageRecord, UsageSource,
+};
+
+pub use provider_config::{
+    apply_drafts, classify_models_probe, default_config_path, load_config, mask_key,
+    probe_connection, resolve_api_key, resolve_endpoint, resolve_model, save_config, to_view,
+    ApiKeyInput, ConfigError, ConnectionProbe, EndpointOverrides, EnvSource, MapEnv, ProcessEnv,
+    ProviderConfig, ProviderConfigFile, ProviderConfigView, ProviderDraft, ProviderView,
+    ResolvedEndpoint, DEFAULT_BASE_URL,
 };
