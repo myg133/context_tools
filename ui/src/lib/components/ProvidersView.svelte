@@ -84,16 +84,36 @@
     };
   }
 
+  /// View object the drafts were last seeded from. Deliberately a plain
+  /// (non-reactive) variable: the effect below must depend on `config`
+  /// **only**.
+  ///
+  /// Regression note (REQ-003): an earlier version had `seed()` read
+  /// `drafts` (`drafts.length > 0 ? drafts[0]._uid : null`). Because
+  /// `seed()` is called from an `$effect`, that read registered `drafts`
+  /// as a dependency of the very effect that rewrites it — so the first
+  /// `drafts.push(...)` (the "＋ 新增 provider" click) re-triggered the
+  /// seed, Svelte hit `effect_update_depth_exceeded`, and the click
+  /// appeared to do nothing. Keep every `drafts` read out of this
+  /// effect's call graph.
+  let seededFrom: ProviderConfigView | null = null;
+
   /// Re-seed whenever the parent hands us a (new) view — after a load,
   /// a save, or a refresh.
   $effect(() => {
-    if (config) seed(config);
+    if (config && config !== seededFrom) {
+      seededFrom = config;
+      seed(config);
+    }
   });
 
   function seed(view: ProviderConfigView) {
-    drafts = view.providers.map(toDraft);
+    // Local first: reading the reactive `drafts` here would make this
+    // function (and its caller's effect) depend on the list it resets.
+    const next = view.providers.map(toDraft);
+    drafts = next;
     defaultProvider = view.default_provider ?? "";
-    activeUid = drafts.length > 0 ? drafts[0]._uid : null;
+    activeUid = next.length > 0 ? next[0]._uid : null;
     fieldErrors = {};
     errorMsg = null;
     probe = null;

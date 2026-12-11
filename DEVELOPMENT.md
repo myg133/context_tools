@@ -414,6 +414,11 @@ npm run dev           # Vite dev server (port 1420)
 npm run build         # Vite production build → dist/
 npm run tauri build   # Full Tauri build → bundle/msi/, bundle/nsis/, standalone .exe
 
+# Providers page regression test (no extra npm dependency): drives the real
+# built bundle in headless Edge/Chrome with a stubbed Tauri IPC, clicks both
+# "add provider" buttons, fills and saves. Requires `npm run build` first.
+node test/providers.e2e.mjs
+
 # Verify trace CLI against real LLM
 $env:CT_BASE_URL = 'https://ollama.apps.anspire.cn/v1'
 $env:CT_API_KEY = 'sk-...'
