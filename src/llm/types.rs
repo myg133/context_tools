@@ -218,6 +218,15 @@ pub struct UsageWire {
 /// conversion then computes the six normalized fields. A `Usage` that
 /// was never round-tripped through a provider response therefore
 /// keeps its `None`s instead of inventing zeros.
+///
+/// ⚠ **The field-level `#[serde(default)]` attributes below do not
+/// take part in deserialization.** `#[serde(from = "UsageWire")]`
+/// makes serde deserialize the *wire* type and convert it, so the
+/// attributes that actually guarantee the wire compatibility are the
+/// ones on [`UsageWire`] — the same field names, right below. The
+/// attributes on this struct are kept so the shape stays obvious to
+/// a reader (and for the serialization direction); adding a field
+/// here is **not** enough on its own — the wire type needs it too.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(from = "UsageWire")]
 pub struct Usage {

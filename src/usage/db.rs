@@ -163,19 +163,26 @@ pub struct DimensionUsage {
 ///
 /// `cache_hit_ratio` divides by `NULLIF(prompt, 0)`, so a group with
 /// an empty prompt yields SQL `NULL` → `None` in Rust (never `0`).
+///
+/// The **double** `COALESCE` matters: the inner one makes every
+/// *row* contribute a number instead of NULL, the outer one makes
+/// the *aggregate* a number even when the table has **zero rows**
+/// (SQL's `SUM()` of an empty set is NULL, not 0). Without the outer
+/// one, a fresh install — whose usage table is empty — would fail to
+/// read the global totals at all.
 const AGG_EXPR: &str = "
     COUNT(*) AS llm_calls,
-    SUM(COALESCE(u.input_tokens, 0)) AS input_tokens,
-    SUM(COALESCE(u.output_tokens, 0)) AS output_tokens,
-    SUM(COALESCE(u.reasoning_tokens, 0)) AS reasoning_tokens,
-    SUM(COALESCE(u.cache_read_tokens, 0)) AS cache_read_tokens,
-    SUM(COALESCE(u.cache_write_tokens, 0)) AS cache_write_tokens,
-    MIN(u.ts_ms) AS first_ts_ms,
-    MAX(u.ts_ms) AS last_ts_ms,
-    CAST(SUM(COALESCE(u.cache_read_tokens, 0)) AS REAL) /
-        NULLIF(SUM(COALESCE(u.input_tokens, 0)
-                 + COALESCE(u.cache_read_tokens, 0)
-                 + COALESCE(u.cache_write_tokens, 0)), 0) AS cache_hit_ratio
+    COALESCE(SUM(COALESCE(u.input_tokens, 0)), 0) AS input_tokens,
+    COALESCE(SUM(COALESCE(u.output_tokens, 0)), 0) AS output_tokens,
+    COALESCE(SUM(COALESCE(u.reasoning_tokens, 0)), 0) AS reasoning_tokens,
+    COALESCE(SUM(COALESCE(u.cache_read_tokens, 0)), 0) AS cache_read_tokens,
+    COALESCE(SUM(COALESCE(u.cache_write_tokens, 0)), 0) AS cache_write_tokens,
+    COALESCE(MIN(u.ts_ms), 0) AS first_ts_ms,
+    COALESCE(MAX(u.ts_ms), 0) AS last_ts_ms,
+    CAST(COALESCE(SUM(COALESCE(u.cache_read_tokens, 0)), 0) AS REAL) /
+        NULLIF(COALESCE(SUM(COALESCE(u.input_tokens, 0)
+                           + COALESCE(u.cache_read_tokens, 0)
+                           + COALESCE(u.cache_write_tokens, 0)), 0), 0) AS cache_hit_ratio
 ";
 
 /// Build the [`TokenTotals`] of an aggregate row.
@@ -209,6 +216,14 @@ pub(crate) fn migrate(conn: &Connection) -> Result<()> {
 /// The idempotency key is `source + source_key` (enforced by the
 /// table's unique constraint), so replaying the same import never
 /// grows the table.
+///
+/// The conflict handling is **targeted** (`ON CONFLICT(source,
+/// source_key) DO NOTHING`) rather than a blanket `INSERT OR IGNORE`:
+/// the latter would also swallow NOT NULL violations, which would
+/// silently drop rows and then count them as "already present" —
+/// exactly the "静默丢行" the idempotency requirement forbids. With
+/// the targeted form, any other constraint violation still errors
+/// out.
 pub(crate) fn insert_records(conn: &mut Connection, records: &[UsageRecord]) -> Result<ImportStats> {
     let mut stats = ImportStats {
         scanned: records.len(),
@@ -222,12 +237,13 @@ pub(crate) fn insert_records(conn: &mut Connection, records: &[UsageRecord]) -> 
     {
         let mut stmt = tx
             .prepare(
-                "INSERT OR IGNORE INTO usage_records (
+                "INSERT INTO usage_records (
                     source, source_row_id, source_key, session_id, turn_id,
                     agent_name, model, ts_ms,
                     input_tokens, output_tokens, reasoning_tokens,
                     cache_read_tokens, cache_write_tokens, latency_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 ON CONFLICT(source, source_key) DO NOTHING",
             )
             .context("preparing usage insert")?;
         for rec in records {

@@ -30,7 +30,7 @@ What's working:
 - ✅ **Compare mode (A/B)** — two variants run side-by-side in parallel, with a changed-slot / token / step diff summary
 - ✅ **Token usage analysis** — one normalized model (input / output / reasoning / cache read / cache write + cache hit ratio) for this tool's own runs **and** imported external agent logs; SQL aggregation, `ct usage` CLI, and a Usage view with hand-written SVG charts. **Token metrics only** — no monetary value is read, stored or shown
 - ✅ **API key safety** — never logged, never echoed in errors, only sent as `Authorization: Bearer …` over HTTPS
-- ✅ **107 tests** — lib unit (45) + assembler (11) + executor (12) + loop (7) + openai_compat (12) + usage (20)
+- ✅ **110 tests** — lib unit (45) + assembler (11) + executor (12) + loop (7) + openai_compat (12) + usage (23)
 
 All five planned features are done: tiktoken tokenization, SSE streaming, multi-turn REPL, SQLite persistence, and A/B compare.
 

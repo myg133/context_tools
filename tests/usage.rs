@@ -63,8 +63,17 @@ fn tmp_usage_db(tag: &str) -> (TempDir, Store) {
 }
 
 /// Build a synthetic MCode runtime database with the same schema as the
-/// real one (minus the columns the adapter must never read, which are
-/// still present so the "we do not select them" claim is testable).
+/// real one — **including the columns the adapter must never read**
+/// (`raw` and the monetary column). Their real names matter: a
+/// fixture that renamed them would let an implementation that leaks
+/// them into the normalized layer pass.
+///
+/// The two sensitive columns carry **sentinel values** so the test can
+/// prove they never reach the normalized table:
+///
+/// * `raw` → `SENTINEL-RAW-<id>`
+/// * the monetary column → `999.5` (non-zero, so it would visibly
+///   change a total if it ever participated in a computation)
 fn make_mcode_fixture(dir: &Path, rows: usize) -> PathBuf {
     let path = dir.join("runtime-state.sqlite");
     let conn = Connection::open(&path).expect("creating fixture");
@@ -82,7 +91,7 @@ fn make_mcode_fixture(dir: &Path, rows: usize) -> PathBuf {
             reasoning_tokens  INTEGER NOT NULL,
             cache_read_tokens INTEGER NOT NULL,
             cache_write_tokens INTEGER NOT NULL,
-            monetary_amount   REAL,
+            cost_usd          REAL,
             raw               TEXT
         );
         CREATE TABLE local_runtime_sessions (
@@ -102,7 +111,7 @@ fn make_mcode_fixture(dir: &Path, rows: usize) -> PathBuf {
                 "INSERT INTO local_runtime_token_usage
                  (id, session_id, agent_name, framework_type, turn_id, model, ts,
                   input_tokens, output_tokens, reasoning_tokens,
-                  cache_read_tokens, cache_write_tokens, monetary_amount, raw)
+                  cache_read_tokens, cache_write_tokens, cost_usd, raw)
                  VALUES (?1, ?2, ?3, 'pi-agent', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )
             .expect("prepare fixture insert");
@@ -130,8 +139,11 @@ fn make_mcode_fixture(dir: &Path, rows: usize) -> PathBuf {
                     10i64,
                     900i64,
                     0i64,
-                    0.0f64,
-                    "{\"secret\":\"request body\"}",
+                    // The monetary column: non-zero, so it would show
+                    // up in a total if it ever took part in one.
+                    999.5f64,
+                    // The raw column: a unique sentinel per row.
+                    format!("SENTINEL-RAW-{}", i + 1),
                 ])
                 .expect("inserting fixture row");
             if i < 4 {
@@ -286,15 +298,39 @@ fn ac005_provider_mapping_matches_the_documented_table() {
     assert_eq!(u.output_tokens, Some(100));
     assert_eq!(u.reasoning_tokens, Some(20));
 
-    // The derived counters.
-    let prompt = 200u64 + 800u64 + 0u64;
-    assert_eq!(prompt, 1000);
-    let total = prompt + 100 + 20;
-    assert_eq!(total, 1120, "prompt + output + reasoning");
+    // The derived counters — read from the **production** path:
+    // response JSON → production type → production derived function.
+    // (A local `200 + 800` would prove nothing: an implementation that
+    // drops reasoning from the total would still pass it.)
+    let record = context_tools::usage::SelfRuns::record_from_usage(
+        1,
+        "m",
+        1,
+        "2026-06-24T00:00:00Z",
+        5,
+        &u,
+    );
+    assert_eq!(record.prompt_tokens(), 1000, "input + cache_read + cache_write");
+    assert_eq!(
+        record.total_tokens(),
+        1120,
+        "prompt + output + reasoning"
+    );
     assert_ne!(
-        total, 1100,
+        record.total_tokens(),
+        1100,
         "the provider's total excludes reasoning — the two are not interchangeable"
     );
+
+    // ... and the same values again, this time through the production
+    // aggregation SQL.
+    let (_db, store) = tmp_usage_db("ac005");
+    store.save_usage_records(&[record]).unwrap();
+    let sessions = store.usage_sessions(None).unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].prompt_tokens, 1000);
+    assert_eq!(sessions[0].total_tokens, 1120);
+    assert_eq!(sessions[0].cache_hit_ratio, Some(0.8));
 
     // The ratio is unknown when the prompt is empty.
     let empty = context_tools::usage::cache_hit_ratio(0, 0);
@@ -447,6 +483,106 @@ fn ac003_import_is_read_only_and_complete() {
     assert!(err.is_err(), "a write must not succeed on a read-only connection");
 }
 
+/// The sentinel values prove that the sensitive source columns never
+/// reach the normalized layer.
+///
+/// The fixture uses the **real column names** (`raw` / `cost_usd`), so
+/// an implementation that leaks them into the SELECT would be caught
+/// here — a renamed fixture column would not be.
+#[test]
+fn ac003_the_sensitive_source_columns_never_reach_the_normalized_layer() {
+    let dir = tmp_dir("sentinel");
+    let fixture = make_mcode_fixture(dir.path(), 12);
+    let (_db, store) = tmp_usage_db("sentinel");
+
+    // The fixture really carries the sentinel values.
+    let source = Connection::open(&fixture).unwrap();
+    let raw_hits: i64 = source
+        .query_row(
+            "SELECT COUNT(*) FROM local_runtime_token_usage WHERE raw LIKE '%SENTINEL-RAW%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let monetary: f64 = source
+        .query_row(
+            "SELECT SUM(cost_usd) FROM local_runtime_token_usage",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(raw_hits, 12, "the fixture must carry the sentinel");
+    assert_eq!(monetary, 12.0 * 999.5, "the fixture must carry the non-zero value");
+
+    // Import.
+    let adapter = MCodeRuntimeDb::new(&fixture);
+    let records = adapter.scan().unwrap();
+    let sessions = adapter.sessions().unwrap();
+    assert_eq!(records.len(), 12);
+    store.save_usage_records(&records).unwrap();
+    store.save_usage_sessions(&sessions).unwrap();
+
+    // 1. No TEXT column of the normalized table carries the sentinel.
+    let normalized = Connection::open(store.path()).unwrap();
+    let mut stmt = normalized
+        .prepare("PRAGMA table_info(usage_records)")
+        .unwrap();
+    let mut text_columns: Vec<String> = Vec::new();
+    let mut rows = stmt.query([]).unwrap();
+    while let Some(row) = rows.next().unwrap() {
+        let name: String = row.get(1).unwrap();
+        let decl: String = row.get(2).unwrap();
+        if decl.to_uppercase().contains("TEXT") {
+            text_columns.push(name);
+        }
+    }
+    assert!(
+        !text_columns.is_empty(),
+        "the normalized table is expected to have TEXT columns"
+    );
+    for col in &text_columns {
+        let hits: i64 = normalized
+            .query_row(
+                &format!("SELECT COUNT(*) FROM usage_records WHERE {col} LIKE '%SENTINEL-RAW%'"),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or_else(|e| panic!("querying {col}: {e}"));
+        assert_eq!(hits, 0, "the sentinel leaked into usage_records.{col}");
+    }
+
+    // 2. The token totals are exactly what the source's token columns
+    //    say — the monetary value did not take part in any way.
+    let totals = store.usage_totals().unwrap();
+    assert_eq!(totals.input_tokens, 12 * 100);
+    assert_eq!(totals.output_tokens, 12 * 50);
+    assert_eq!(totals.reasoning_tokens, 12 * 10);
+    assert_eq!(totals.cache_read_tokens, 12 * 900);
+    assert_eq!(totals.cache_write_tokens, 0);
+    assert_eq!(totals.prompt_tokens, 12 * 1000);
+    assert_eq!(totals.total_tokens, 12 * 1060);
+
+    // 3. The normalized tables have no such columns at all.
+    for table in ["usage_records", "imported_sessions"] {
+        let mut stmt = normalized
+            .prepare(&format!("PRAGMA table_info({table})"))
+            .unwrap();
+        let mut cols: Vec<String> = Vec::new();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            cols.push(row.get::<_, String>(1).unwrap());
+        }
+        assert!(
+            !cols.iter().any(|c| c == "raw"),
+            "{table} must not have a raw column: {cols:?}"
+        );
+        assert!(
+            !cols.iter().any(|c| c == "cost_usd"),
+            "{table} must not have a monetary column: {cols:?}"
+        );
+    }
+}
+
 #[test]
 fn ac003_missing_columns_degrade_to_none_instead_of_panicking() {
     let dir = tmp_dir("tolerant");
@@ -491,6 +627,72 @@ fn ac003_missing_columns_degrade_to_none_instead_of_panicking() {
     let empty = dir.path().join("empty.sqlite");
     Connection::open(&empty).unwrap();
     assert!(MCodeRuntimeDb::new(&empty).scan().unwrap().is_empty());
+}
+
+// ============================================================================
+// Gate 7 — an empty usage table must behave like a populated one.
+//
+// This is the "brand new user" path: the usage table exists but holds
+// zero rows. SQL's SUM() over an empty set is NULL, not 0, so an
+// unguarded read used to fail here with
+// `Invalid column type Null at index: 1` — and the desktop app's
+// usage view then rendered nothing but an error.
+// ============================================================================
+
+#[test]
+fn gate7_an_empty_usage_table_is_usable() {
+    let (_db, store) = tmp_usage_db("empty");
+
+    // The table exists and is empty.
+    assert_eq!(store.count_usage_records().unwrap(), 0);
+
+    // The global totals are all zero — and the cache hit ratio is
+    // *unknown*, not 0%.
+    let totals = store.usage_totals().expect("global totals on an empty table");
+    assert_eq!(totals.llm_calls, 0);
+    assert_eq!(totals.input_tokens, 0);
+    assert_eq!(totals.output_tokens, 0);
+    assert_eq!(totals.reasoning_tokens, 0);
+    assert_eq!(totals.cache_read_tokens, 0);
+    assert_eq!(totals.cache_write_tokens, 0);
+    assert_eq!(totals.prompt_tokens, 0);
+    assert_eq!(totals.total_tokens, 0);
+    assert_eq!(totals.cache_hit_ratio, None);
+
+    // The breakdowns are empty, not broken.
+    assert!(store.usage_sessions(None).unwrap().is_empty());
+    assert!(store
+        .usage_by_dimension(UsageDimension::Day)
+        .unwrap()
+        .is_empty());
+    assert!(store
+        .usage_by_dimension(UsageDimension::Model)
+        .unwrap()
+        .is_empty());
+    assert!(store
+        .usage_by_dimension(UsageDimension::Agent)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn gate7_the_cli_works_on_a_fresh_empty_database() {
+    let dir = tmp_dir("emptycli");
+    let db = dir.path().join("usage.db");
+    let bin = env!("CARGO_BIN_EXE_ct");
+
+    for sub in ["summary", "sessions"] {
+        let out = Command::new(bin)
+            .args(["usage", sub, "--db", db.to_str().unwrap()])
+            .output()
+            .expect("running ct usage");
+        assert!(
+            out.status.success(),
+            "ct usage {sub} on an empty database must exit 0, got {:?}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }
 
 // ============================================================================
@@ -561,29 +763,74 @@ fn ac006_idempotency_key_is_source_plus_row_id() {
 // AC-007 / AC-009 — SQL aggregation, performance, cache hit ratio.
 // ============================================================================
 
+/// The performance budgets of AC-007, **separately** for the two
+/// paths:
+///
+/// * the aggregation (the user-visible query path) — < 1s
+/// * the import of 100k rows (a one-off bulk write) — < 2s
+///
+/// The acceptance defines the budget on the **release** profile, so
+/// that is where the exact numbers are enforced. The debug profile is
+/// several times slower (same code: debug 4.3s vs release 1.6s), so
+/// it gets a proportionally looser ceiling — enough to catch a
+/// regression, without making the default `cargo test` run flaky.
+///
+/// Verify the release numbers with:
+/// `cargo test --release --offline --test usage -- --nocapture`
+const AGGREGATE_BUDGET: std::time::Duration = if cfg!(debug_assertions) {
+    std::time::Duration::from_secs(4)
+} else {
+    std::time::Duration::from_secs(1)
+};
+const IMPORT_BUDGET: std::time::Duration = if cfg!(debug_assertions) {
+    std::time::Duration::from_secs(10)
+} else {
+    std::time::Duration::from_secs(2)
+};
+
 #[test]
-fn ac007_aggregation_runs_in_sql_and_stays_under_a_second() {
+fn ac007_aggregation_is_sql_only_and_meets_its_budget() {
     let dir = tmp_dir("perf");
     let fixture = make_mcode_fixture(dir.path(), 100_000);
     let (_db, store) = tmp_usage_db("perf");
 
     let adapter = MCodeRuntimeDb::new(&fixture);
+
+    // --- the import path (read the source + write the normalized table)
+    let started = Instant::now();
     let records = adapter.scan().expect("scanning 100k rows");
-    assert_eq!(records.len(), 100_000);
-
+    let scan_elapsed = started.elapsed();
+    let started = Instant::now();
     store.save_usage_records(&records).unwrap();
-    assert_eq!(store.count_usage_records().unwrap(), 100_000);
+    let insert_elapsed = started.elapsed();
+    let import_elapsed = scan_elapsed + insert_elapsed;
 
-    // The aggregation itself is what has to be fast: it runs in SQL,
-    // without deserializing a single JSON blob.
+    assert_eq!(records.len(), 100_000);
+    assert_eq!(store.count_usage_records().unwrap(), 100_000);
+    assert!(
+        import_elapsed < IMPORT_BUDGET,
+        "import of 100k rows took {import_elapsed:?} (scan {scan_elapsed:?} + insert {insert_elapsed:?}), budget {IMPORT_BUDGET:?}"
+    );
+
+    // --- the aggregation path (runs in SQL, without deserializing a
+    //     single JSON blob)
     let started = Instant::now();
     let sessions = store.usage_sessions(None).unwrap();
-    let elapsed = started.elapsed();
+    let aggregate_elapsed = started.elapsed();
 
-    assert!(elapsed.as_secs_f64() < 1.0, "aggregation took {elapsed:?}");
+    assert!(
+        aggregate_elapsed < AGGREGATE_BUDGET,
+        "aggregation took {aggregate_elapsed:?}, budget {AGGREGATE_BUDGET:?}"
+    );
     assert!(!sessions.is_empty());
 
-    // All six token classes come back.
+    println!(
+        "AC-007 timings ({}): import {import_elapsed:?} (scan {scan_elapsed:?} + insert {insert_elapsed:?}), aggregate {aggregate_elapsed:?}",
+        if cfg!(debug_assertions) { "debug" } else { "release" }
+    );
+
+    // The 5 atomic token classes come back, plus the derived prompt
+    // total.
     let s = &sessions[0];
     assert!(s.llm_calls > 0);
     assert_eq!(s.input_tokens, 100 * s.llm_calls);
