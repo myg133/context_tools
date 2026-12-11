@@ -27,15 +27,15 @@ End-to-end verified against a real OpenAI-compatible endpoint
 | `ct validate` / `ct trace` / `ct run` / `ct usage` CLI | ✅ | env vars for LLM config |
 | Tauri 2 + Svelte 5 UI (Compose + Trace tabs) | ✅ | Standalone .exe + .msi + NSIS |
 | Tauri ACL (dialog plugin permissions) | ✅ | `capabilities/default.json` |
-| 110 integration + unit tests | ✅ | All green |
+| 111 integration + unit tests | ✅ | All green |
 
-**Test counts** (run `cargo test` — 110 total):
+**Test counts** (run `cargo test` — 111 total):
 - Lib unit: 45
 - `tests/assembler.rs`: 11
 - `tests/executor.rs`: 12
 - `tests/loop.rs`: 7
 - `tests/openai_compat.rs`: 12
-- `tests/usage.rs`: 23
+- `tests/usage.rs`: 24
 
 ## 2. Architecture
 
