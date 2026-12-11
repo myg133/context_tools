@@ -1,8 +1,8 @@
 # 状态：REQ-001
 
-- **状态**: 已退回
+- **状态**: 待验证
 - **更新者**: ba-mavis-20261211112500-c7f3
-- **更新时间**: 2026-12-11 13:00
+- **更新时间**: 2026-12-11 13:12
 
 ## 状态历史
 
@@ -14,7 +14,8 @@
 | 2026-12-11 11:52 | 已就绪 | 进行中 | ba-mavis-20261211112500-c7f3 | 已认领并派单：worktree `feature-REQ-001`、分支 `feature/REQ-001`（基线 develop@20be021）、manifest `feature-meta/manifest.json`（commit 0c5316e） |
 | 2026-12-11 12:15 | 进行中 | 待验证 | ba-mavis-20261211112500-c7f3 | Dev 完成并推送（`752e11e` + `7e6890f`）。BA 独立复核：告警 0、82 测试全绿、AC-001/003/004 达标；AC-002 经 BA 扩充后（覆盖 Tauri 打包版本）四处版本号均 0.6.0 且全仓无 0.1.0 残留。等待 QA Pre-merge 审核 |
 | 2026-12-11 12:40 | 待验证 | 待验证 | ba-mavis-20261211112500-c7f3 | QA 交付 21 条测试用例（`4758a91`）并报出 8 个盲区。BA 复核确认 B-1（`summary` 策略 note 描述与实际行为不符，实跑坐实）、B-2（7 条 SSE 单测无法证明"行为未变"）属实，且 B-4 暴露了 BA 自撰验收命令的假通过与误计数。BA 修订 `acceptance.md`（新增 AC-006、修正 AC-001/003/004/005）与 `demand.md`（`f5bc75b`），并派回 Dev 第三轮（`81dfac7`）。BA 复核第三轮通过：告警 0、84 测试全绿、sse.rs 生产代码零改动。 |
-| 2026-12-11 13:00 | 待验证 | 已退回 | ba-mavis-20261211112500-c7f3 | QA Pre-merge 审核结论"需修改后重新验证"（`1be4782`）。TC-001~014、016~021 全通过，无未验证项；AC-001/002/003/005/006 通过，AC-004 部分通过。BA 复核三条发现全部成立：F-01 README 缺 `summary (stub: truncate)` label（违反 BA 修订后的 AC-004）；F-02 README:131"预算内不产生任何 strategy note"被运行时证伪（history 槽的 `keeping all turns` 来自历史级过滤，无条件产生，与预算无关）；F-03 DEVELOPMENT.md 仍写"7 SSE unit tests"（实为 9）。QA 附加正向证据：全新 target 从零重建 0 告警、两条新 SSE 测试各自具备独立变异捕获能力、baseline 与当前实现 34/34 差分零差异。**纯文案问题，不需改代码** |
+| 2026-12-11 13:10 | 已退回 | 进行中 | ba-mavis-20261211112500-c7f3 | Dev 第四轮修正文案（`b49a52a`，仅改 `README.md` / `DEVELOPMENT.md` / `examples/weather-agent.yaml`，`git diff --name-only -- src tests ui` 为空）。BA 复核：F-01 label 命中 README 2 处 / DEVELOPMENT 3 处；F-02 陈旧断言 0 命中；F-03 订正为 "9 SSE unit tests"；84 测试全绿；实跑 trace 确认 persona（文本槽、预算内）无 label 无 note、conversation（history 槽、预算内）有 `keeping all turns` 无 label —— 与新文案一致 |
+| 2026-12-11 13:12 | 进行中 | 待验证 | ba-mavis-20261211112500-c7f3 | 派 QA 做 Pre-merge 聚焦复验（第二轮）：核对 F-01/F-02/F-03 闭环 + Dev 自查发现的第 4 处（`DEVELOPMENT.md:222` 引用的 `store.rs` 单测名订正，BA 已接受并要求 QA 独立核对）+ 回归门禁 |
 
 ## 退回原因
 
