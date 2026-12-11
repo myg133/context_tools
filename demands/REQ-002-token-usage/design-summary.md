@@ -31,19 +31,21 @@ MCode 会话导出目录            │   (实现一个=一个适配器) │  se
 ## 2. 归一化数据模型
 
 ```rust
-// code/src/cost/mod.rs（新增模块）
+// code/src/usage/mod.rs（新增模块；命名与 token-only 口径一致，不用 `cost`）
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum AgentSource { McCodeRuntimeDb, McCodeSessionFiles, SelfRuns, ContinueSessions }
+pub enum AgentSource { MCodeRuntimeDb, MCodeSessionFiles, SelfRuns, ContinueSessions }
 
 /// 一次 LLM 调用的用量（归一化后的最小单元）—— 纯 token，无金额字段
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UsageRecord {
     pub source: AgentSource,
+    /// 源库的行 id（MCode 源表有唯一 `id`）—— 幂等键的组成部分
+    pub source_row_id: Option<i64>,
     pub session_id: String,
     pub turn_id: Option<String>,
     pub agent_name: Option<String>,
-    pub model: Option<String>,          // 外部源可能为 NULL
+    pub model: Option<String>,          // 外部源可能为 NULL（实测 968 行）
     pub ts_ms: i64,
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -89,26 +91,49 @@ cache_hit_ratio  = cache_read_tokens / prompt_tokens      // 分母为 0 时记�
 与 `UsageRecord` 同构命名，由 `UsageRecord::from_llm_usage(...)` 单向转换。
 服务端未返回的字段用 `Option`，**不用 0**——0 与"服务端确实为 0"必须可区分。
 
+**wire 兼容是硬约束**：`Usage` 是反序列化 provider 响应的类型，
+provider 字段名（`prompt_tokens` / `completion_tokens` / `total_tokens`）不得因 Rust 侧改名而失效；
+新增字段一律带 `#[serde(default)]`。`src/tool_loop.rs` 有**两处**构造点
+（非流式读取 `response.usage`，流式手工构造），必须同步改，否则两条路径口径分叉。
+
+**供应商语义映射**（provider → 归一化，写死，实现必须一致）：
+
+| 归一化字段 | 取值 |
+|---|---|
+| `input_tokens` | `prompt_tokens − cached_tokens`（provider 未报 cached 时 = `prompt_tokens`） |
+| `cache_read_tokens` | `prompt_tokens_details.cached_tokens`（缺失 → `None`） |
+| `cache_write_tokens` | `None`（OpenAI 协议不报；Anthropic 风格可映射 `cache_creation_input_tokens`） |
+| `output_tokens` | `completion_tokens` |
+| `reasoning_tokens` | `completion_tokens_details.reasoning_tokens`（缺失 → `None`） |
+| 派生 `prompt_tokens` | `input + cache_read + cache_write` |
+| 派生 `total_tokens` | `prompt + output + reasoning` —— ⚠ **≠ provider 的 `total_tokens`**（后者不含 reasoning） |
+
+MCode 源表 → 归一化**一一对应，无需换算**（源表的 `input_tokens` 与 `cache_read_tokens` 本就分开记账）。
+这是"自工具侧与导入侧 cache_hit_ratio 可比"的前提。
+
 ## 3. 适配器清单
 
 | 适配器 | 源 | 分级 | 只读保证 |
 |---|---|---|---|
-| `McCodeRuntimeDb` | `~/.minimax/v2/sqlite/runtime-state.sqlite` | Tier 1 账单级 | `sqlite3.connect("file:...?mode=ro", uri=True)` |
-| `SelfRuns` | 本工具 `~/.ct/runs.db` 的 runs + trace_json | Tier 1 账单级 | 自己的库 |
-| `McCodeSessionFiles` | `~/.minimax/v2/sessions/.../` | Tier 1 补充（会话元数据） | 文件只读 |
+| `MCodeRuntimeDb` | `~/.minimax/v2/sqlite/runtime-state.sqlite` | Tier 1 账单级 | `SQLITE_OPEN_READ_ONLY` / `file:...?mode=ro` |
+| `SelfRuns` | 本工具 `~/.ct/runs.db` 的 runs + trace_json | Tier 1 账单级 | 自己的库（**运行直接写入归一化表**，历史 run 可由 trace_json 回填） |
+| `MCodeSessionFiles` | `~/.minimax/v2/sessions/.../` | Tier 1 补充（会话元数据） | 文件只读 |
 | `ContinueSessions` | `~/.continue/sessions/*.json` | Tier 2 估算级 —— **单独排期** | 文件只读 |
 
-`McCodeRuntimeDb` 的取数 SQL：
+`MCodeRuntimeDb` 的取数 SQL：
 
 ```sql
-SELECT u.session_id, u.agent_name, u.turn_id, u.model, u.ts,
+SELECT u.id, u.session_id, u.agent_name, u.turn_id, u.model, u.ts,
        u.input_tokens, u.output_tokens, u.reasoning_tokens,
        u.cache_read_tokens, u.cache_write_tokens
 FROM local_runtime_token_usage u;
--- 会话元数据另查 local_runtime_sessions(session_id, title, workspace_dir, agent_name, ...)
+-- 会话元数据另查 local_runtime_sessions(session_id, title, workspace_dir, agent_name, created_at_ms)
 ```
 
-**源表的 `cost_usd` 一列不读入**——本机该列 100% 为 0，读进来只会污染模型。
+**两条硬约束**：
+
+1. **不 SELECT `cost_usd`**——本机该列 100% 为 0，读进来只会污染模型。
+2. **不 SELECT `raw`**——该列可能含请求/响应原文，导入内容只保留用量与元数据。
 
 ## 4. 指标集（口径定义）
 
@@ -130,7 +155,8 @@ FROM local_runtime_token_usage u;
 CREATE TABLE usage_records (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source TEXT NOT NULL,
-  source_key TEXT NOT NULL,        -- 幂等键：source|session_id|ts_ms
+  source_row_id INTEGER,               -- 源库行 id（MCode 源表唯一）；无则 NULL
+  source_key TEXT NOT NULL,            -- 幂等键：有行 id 用 source|row_id，否则 source|session_id|turn_id|ts_ms
   session_id TEXT NOT NULL,
   turn_id TEXT,
   agent_name TEXT,
@@ -159,6 +185,14 @@ CREATE TABLE imported_sessions (
   PRIMARY KEY (source, session_id)
 );
 ```
+
+**幂等键必须保证"首次导入行数 == 源表行数"**：只断言"两次导入行数相等"是不够的 ——
+键设计错误时两次都等于 0 也能通过。
+
+**自工具侧必须直接写入 `usage_records`**（source = self），而不是只靠事后解析 `trace_json`：
+`runs` 表只有 `total_tokens` / `llm_total_tokens` 两个聚合列，六字段明细只存在于 `trace_json` 里；
+不新建写入路径就无法做到"SQL 层聚合"与"两类来源同表可比"。
+既有 `runs` / `conversations` / `turns` 表的**结构与语义不变**，只允许新建表。
 
 聚合查询（SQL 层，不解析 JSON）：会话用量、缓存命中占比、按天/模型/agent 分组。
 `cache_hit_ratio` 在 SQL 里用 `CAST(cache_read_tokens AS REAL) / NULLIF(prompt_tokens, 0)`，
@@ -193,12 +227,13 @@ Compare 模式做前后验证。
 
 | 步骤 | 内容 | 对应 AC |
 |---|---|---|
-| S1 | `Usage` 扩六字段 + 归一化模型 + `UsageSource` trait | AC-001 / AC-002 |
-| S2 | 指标集与派生计算（prompt/total/cache_hit_ratio），口径落地 | AC-004 / AC-005 |
-| S3 | `McCodeRuntimeDb` + `SelfRuns` 适配器 + 落库 | AC-003 / AC-006 / AC-007 |
-| S4 | 聚合查询 + 用量视图 + 缓存命中视图 | AC-005 / AC-008 |
-| S5 | 上下文结构视图 + Compare token 对比 | AC-009 |
-| （另期） | `ContinueSessions` 估算级适配器 | AC-002 |
+| S1 | `Usage` 扩六字段（**wire 兼容**）+ 归一化模型 + `UsageSource` trait | AC-001 / AC-002 / AC-005 / AC-013 |
+| S2 | 指标集与派生计算（prompt/total/cache_hit_ratio），纯 token 口径落地 | AC-004 / AC-005 / AC-009 |
+| S3 | `MCodeRuntimeDb` + `SelfRuns` 适配器 + 落库（**幂等键用源行 id**） | AC-003 / AC-006 / AC-008 |
+| S4 | 聚合查询（SQL 层）+ `ct usage` CLI 入口 | AC-007 / AC-010 |
+| S5 | 用量视图 + 缓存命中视图（**手写 SVG，不新增 npm 依赖**） | AC-011 |
+| S6 | 上下文结构视图 + Compare token 对比 | AC-012 |
+| （另期） | `ContinueSessions` 估算级适配器 | 不在本需求 |
 
 ## 9. 风险与约束
 
