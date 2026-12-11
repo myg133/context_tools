@@ -142,3 +142,48 @@ AC-011 / AC-012 原标注为「人工验收」，交付时**从未执行**（两
 与 `design-summary.md` §7 的推论一致。模型维度上 `MiniMax-M3.1-Flash` 占 9,656 次调用（绝大多数）。
 
 **仍未验证**：AC-012 的 Compare 视图 token 维度（需跑一次 A/B 才有数据）、Day / Agent 两个维度的渲染（只验了 Sessions 与 Model）、窄窗口下的响应式布局。
+
+## 其余标签验收（2026-12-11 20:5x）
+
+**用户追问「其他功能有没有做验证」时，BA 的答案是：此前没有。** 第一轮视觉验收只点了 Usage，
+而 REQ-002 实际还改动了 `App.svelte` / `ChatView.svelte` / `CompareView.svelte` / `HistoryPanel.svelte`
+的行为（其中 `extractFinalResponse` 的死逻辑修复会**改变运行时输出**——从恒返回空串变成返回真实内容）。
+补验结果：
+
+**截图存档**：`screenshots/04-trace-tab-rendering.png` / `05-chat-tab.png` / `06-compare-tab.png` / `07-history-panel.png`
+
+| 验证点 | 结果 |
+|---|---|
+| Compose 标签渲染 | ✅ `No design loaded` 空态 + New design / Open design / paste-a-path 入口 |
+| Chat 标签渲染 | ✅ 会话侧栏 + `No conversation selected.` 空态 |
+| Compare 标签渲染 | ✅ LEFT (A) / RIGHT (B) + user input + `Trace appears here.` 左右两栏 |
+| **Trace 标签 + 真实 trace 渲染** | ✅ 见下 |
+| History 面板 | ✅ 列出 run、显示 user input / final response / design 名 |
+
+**Trace 渲染是本次最有力的证据**：用 CLI 无法造 trace（`ct run` 需真实 LLM，无凭据），
+故 BA **手工构造了一份含 3 个 step 的合法 trace**（model_decision → tool_execution → model_synthesis），
+插入 `~/.ct/runs.db` 后用 UI 的 History 打开（验证后已删除，runs 表回到 0 行）。界面正确显示：
+
+- Step 1 `Model Decision · 120ms`：messages sent 2、tool_calls 1、finish `tool_calls`、tokens `1100+22=1122`
+- Step 2 `Tool Execution · 50ms`：tool `weather-api`、args `{"city":"上海"}`、result `ok`、内容预览
+- Step 3 `Model Synthesis · 200ms`：**正确显示了 synthesis 的中文内容**，tokens `1200+30=1230`
+
+**这条证明「`details_kind` / `content` 位于 Step 顶层」的假设在真实 UI 上成立** ——
+`StepDetails` 是 `#[serde(tag = "details_kind")]` + `#[serde(flatten)]`，所以详情字段被摊平到 step 顶层。
+`StepRow.svelte` 一直按顶层读且渲染正确，与 Dev 把 App / ChatView / CompareView 的
+`s.details?.details_kind` 改成 `s.details_kind` 是同一结论。
+
+### 新观察（N-03，不阻塞）
+
+`CompareView.svelte` 的 token 维度 summary **完全由前端自己从 `Trace` 计算**
+（`buildSummary()` 的入参是 `left: Trace, right: Trace`，用 `sumStepTokens()` 与 `slotIds.map()` 现算），
+**并未消费** Rust 侧 `DiffSummary` 新增的 `prompt_tokens` / `completion_tokens` / `slot_usage` 字段。
+Rust 侧字段确实加了（满足 AC-012 的字面要求），但前端另写了一遍等价实现 —— 两套算法当前一致，
+将来修改时可能分叉。属于设计冗余，不是缺陷，建议后续统一（要么前端改用后端字段，要么后端字段标注用途）。
+
+### 仍无法验证（如实记录）
+
+- **`extractFinalResponse` 的实际调用路径**：它只在流式 `complete` 事件触发（`App.svelte:235-238`），
+  必须先真跑一次 LLM turn。本次**只验证了它依赖的数据结构假设**（见上），未验证调用结果。
+- **Chat / Compare 的完整业务流程**：同样需要 LLM 凭据。
+- **Compare 的 A/B 实跑与 token 维度显示**：需要先有一次真实的双跑对比。
