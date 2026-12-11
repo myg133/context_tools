@@ -1,8 +1,8 @@
 # 状态：REQ-002
 
-- **状态**: 进行中
+- **状态**: 已验证
 - **更新者**: ba-mavis-20261211112500-c7f3
-- **更新时间**: 2026-12-11 15:30
+- **更新时间**: 2026-12-11 16:35
 
 ## 状态历史
 
@@ -16,6 +16,11 @@
 | 2026-12-11 14:40 | 进行中 | 待验证 | ba-mavis-20261211112500-c7f3 | Dev 交付（`e85028b` 主体实现 + `2a8f3b8` 夹具清理），已推 origin。BA 独立复跑门禁：0 告警、107 测试全绿（84 基线 + 23 新增：lib 3 + tests/usage.rs 20）、金额关键词 0 命中、`src/` 对 `cost` 0 命中、`ui/package.json` 与 lock **零 diff**、`BA/` 未被改动。代码层抽查：`Usage` 保留 wire 三字段 + 5 个 Option 经 `#[serde(from)]` 还原、MCode 适配器 `SQLITE_OPEN_READ_ONLY` + SELECT 列白名单、幂等键 `row:<id>`、`cache_hit_ratio` 走 `NULLIF`。派 QA 做 Pre-merge 独立验证 |
 | 2026-12-11 15:16 | 待验证 | 已退回 | ba-mavis-20261211112500-c7f3 | QA Pre-merge（`feature-meta/verification-report-req002.md`）判 **需修改后重新验证**：13 条 AC 中 11 条达标、1 条部分达标（AC-007）、AC-010 空库路径不达标；报 **F-01【高】**（空 `usage_records` 表上 `ct usage summary` / 桌面端 `usage_totals` 直接报错退出码 1，**本机 `~/.ct/runs.db` 当前正是该状态 = 全新用户首次必踩**）与 F-02~F-07（中/低）。另报 **6 条 AC 自身缺陷（B-01~B-06）**。BA 已独立复现 F-01（`Error: Invalid column type Null at index: 1, name: input_tokens`，EXIT=1），并核实 F-03（`CompareView.svelte:314` 也有同源改动，Dev 自报清单少算 1 处） |
 | 2026-12-11 15:30 | 已退回 | 进行中 | ba-mavis-20261211112500-c7f3 | 处置：①**BA 先修自己的 AC 缺陷**（`ba3428b`）—— B-03 订正"六类"笔误为「5 原子字段 + 派生 prompt 合计」、B-01 强制 AC-005 经生产代码取值（禁止本地常量算术）、B-05 把 AC-003 的"不读 raw"改为**哨兵值注入**（源夹具用真库列名 `raw`/`cost_usd`，填哨兵与非零金额，断言导入后表内无哨兵且 token 总额不受影响）、F-02/B-02 把 AC-007 拆为「聚合 < 1s」+「10 万行导入 < 2s」并指定 **release 口径**、新增**门禁 7：空表健壮性**；②派回 Dev 修 F-01（阻塞）、F-05（`INSERT OR IGNORE` → `ON CONFLICT(source,source_key) DO NOTHING`）、F-04（补注释说明 `#[serde(from)]` 下字段级属性不参与反序列化），并按新 AC 补空表用例与哨兵用例 |
+| 2026-12-11 15:47 | 进行中 | 待验证 | ba-mavis-20261211112500-c7f3 | Dev 第二轮交付（`e6b77b1`）。BA 独立核实：空表 `usage summary` → 全零 + `cache hit ratio : —`、**EXIT=0**；空表 `usage sessions` → `0 session(s)`、EXIT=0；110 测试全绿（84 + 26）；0 告警；release 实测导入 1.332s / 聚合 234ms（两项预算均达标）；`ON CONFLICT(source, source_key) DO NOTHING` 落位且 `OR IGNORE` 仅在注释中；金额词 0、`src/` 对 `cost` 0、`ui/package.json`+lock 零 diff、`BA/` 未被改动。派 QA 做聚焦复验 |
+| 2026-12-11 16:19 | 待验证 | 待验证 | ba-mavis-20261211112500-c7f3 | QA 聚焦复验（`verification-report-req002-2.md`）结论 **可提交 PR**：F-01 经其独立复现证实修复，5 次变异测试全部双向验证（回退单层 COALESCE → 两条 gate7 转红；`total` 漏 reasoning / `input` 不扣 cached → AC-005 转红；`raw`→`model` / `cost_usd`→`cache_read` → 哨兵用例转红；`ON CONFLICT` 退回 `OR IGNORE` → **23 条全绿 = 无守护**）。**额外收获：`ui/src-tauri` 本轮离线编译通过，上一轮最大盲区关闭**（BA 独立复测 `cargo check --offline` → EXIT=0、0 告警）。新发现 N-01（低，无消费者）、N-02（低，F-05 修复无测试守护）、B-09（AC-009 算术平均口径问题）。**BA 采取额外动作**：自行发现 QA 与 Dev 都漏掉的 `DEVELOPMENT.md` `v0.7.0` 版本漂移（四处版本号均 0.6.0），派 Dev 修 |
+| 2026-12-11 16:27 | 待验证 | 待验证 | ba-mavis-20261211112500-c7f3 | 补 N-02（`986a979`）：Dev 加 `ac006_a_non_unique_constraint_violation_is_not_silently_skipped`，用同构更严表（`turn_id NOT NULL`）+ 生产路径 `save_usage_records` 造非 UNIQUE 冲突，并加**对照实验**证明 `OR IGNORE` 确实会吞掉该违规。变异体下 **23 绿 / 1 红**，精确复现 QA 的缺口。测试 110 → 111。随后 Dev 主动报出文档计数漂移（`110`/`usage (23)` 未随更新），BA 派其修 4 处并**要求自查对账**（文档分项之和 == `cargo test` 之和）|
+| 2026-12-11 16:33 | 待验证 | 待验证 | ba-mavis-20261211112500-c7f3 | 修订 AC-009（B-09，`45b4cf5`）：比对必须是**加权全局比值** `SUM(cache_read)/SUM(prompt)`，**禁止**各会话占比的算术平均（后者只在会话调用数相等时成立）。核实 `ac009` 原第二条断言正是算术平均，且夹具每行 token 相同导致规模不等也无效。Dev 修（`af683db`）：新夹具同时打破「规模相等」与「比值相同」（30/10/3 次调用，比值 0.95/0.90/0.50），实测加权 0.9391 vs 算术平均 0.7833（差 0.156），并加**夹具守卫断言**（若将来夹具退化，该断言转红）。变异（把 AGG_EXPR 换成先算每会话再平均）→ 转红，还原 → 转绿 |
+| 2026-12-11 16:35 | 待验证 | 已验证 | ba-mavis-20261211112500-c7f3 | QA 判「可提交 PR」，其全部建议均已闭环（N-02 已补、B-09 已修；N-01 经判定留后续）。**BA 最终门禁**：两 crate（主 crate + `ui/src-tauri`）均 **0 告警**；**111 passed / 0 failed**（lib 45 + assembler 11 + executor 12 + loop 7 + openai_compat 12 + usage 24）；`ct validate` EXIT=0；金额词 0；三锁文件零 diff。范围蔓延定性为「必要前置/无害死代码清理」，**须在 PR 单独登记**（AC 已写入「明确不在本需求范围」）。决定开 PR 入 `develop` |
 
 ## 退回原因
 
@@ -41,8 +46,8 @@
 
 ## 阻塞项
 
-**1 条**：F-01（空表报错）——已派回 Dev 修复。其余 F-02/F-03/F-05/F-06/F-07 为观察项，
-F-02 已由 BA 修订 AC 解决，F-06 明确排除在本需求范围外。
+**无**。F-01 已修复并经 QA 独立复现证实；F-02 经 BA 修订 AC 解决；F-05 / N-02 / B-09 已闭环；
+F-06（增量导入）与 N-01（`first_ts_ms` 改 `Option`）明确排除 / 留后续。
 
 ## QA 复验记录（2026-12-11 15:16）
 
