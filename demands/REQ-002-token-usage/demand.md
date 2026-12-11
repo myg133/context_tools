@@ -4,7 +4,7 @@
 - **优先级**: P1
 - **状态**: 草稿
 - **提出人**: 用户（2026-12-11；方向确认两次：①"也要导入外部 agent 日志" ②"只统计 token 不出金额"）
-- **来源**: 分析稿 `.local/analysis/agent-session-cost-analysis.md`（2026-12-11）
+- **来源**: 分析稿 `.local/analysis/agent-session-token-usage.md`（2026-12-11）
 
 ## 需求描述
 

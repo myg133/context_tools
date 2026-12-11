@@ -34,13 +34,14 @@
 
 ### AC-004: 纯 token 口径，代码与界面无金额字段
 - **前置条件**: 位于 `code/`
-- **测试步骤**: 1. 在 `src/` 与 `ui/src/` 全量检索 `cost_usd|cost|price|pricing|usd|单价|金额` 2. 检查归一化模型 3. 检查新建表 schema 4. 检查前端视图
-- **预期结果**: 除"本需求不出金额"的决策说明外，**无任何金额/价格字段或文案**；归一化模型与新表只有 token 字段；聚合结果只有 token 指标；**不存在"等价 input token"之类的隐含定价加权**
+- **测试步骤**: 1. 在 `src/` 与 `ui/src/` 检索金额类标识符与用户可见文案 `cost_usd|costUsd|pricing|price|usd|单价|金额|成本` 2. 检查归一化模型字段集 3. 检查新建表 schema 4. 检查前端视图文案
+- **预期结果**: 除"本需求不出金额"的决策说明与注释外，**无任何金额/价格字段或用户可见文案**；归一化模型与新表只有 token 字段；聚合结果只有 token 指标；**不存在"等价 input token"之类的隐含定价加权**
+- **口径说明**: 英文注释中的 "cost" 一词不单独构成违规，但本需求触及的模块（`trace.rs` / `tokenize.rs` / `llm/types.rs`）须把 "token cost" 一类措辞改为 "token 用量 / 消耗"，避免与金额口径混淆
 - **类型**: 功能
 - **风险**: 低
 - **验证层级**: 快速门禁
 - **自动化**: 必须（grep 断言 + 单元测试断言结构体字段集）
-- **最便宜的验证**: `grep -rniE "cost_usd|pricing|price|usd|单价" code/src code/ui/src` 仅命中注释中的口径说明
+- **最便宜的验证**: `grep -rniE "cost_usd|costUsd|pricing|price|usd|单价|金额|成本" code/src code/ui/src` 无命中（`package-lock.json` 等生成物的哈希串除外）
 
 ### AC-005: 缓存命中占比可算且量级正确
 - **前置条件**: 至少导入一个 MCode 会话
