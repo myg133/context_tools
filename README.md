@@ -45,7 +45,7 @@ git worktree add Deploy deploy
 ```bash
 cd code
 cargo build
-cargo test                # 82 个测试：lib 40 + assembler 11 + executor 12 + loop 7 + openai_compat 12
+cargo test                # 84 个测试：lib 42 + assembler 11 + executor 12 + loop 7 + openai_compat 12
 cargo run -- validate examples/weather-agent.yaml
 
 cd ui && npm install && npm run tauri dev    # Tauri 2 + Svelte 5 桌面端
