@@ -4,7 +4,7 @@
 > A working note for both human contributors and Mavis sessions picking
 > this up cold.
 
-## 1. Status (v0.2.0, 2026-06-24)
+## 1. Status (v0.6.0, 2026-12-11)
 
 **What ships:** A Rust runtime + a Tauri/Svelte desktop UI + a CLI.
 End-to-end verified against a real OpenAI-compatible endpoint
@@ -13,31 +13,36 @@ End-to-end verified against a real OpenAI-compatible endpoint
 | Module | Status | Notes |
 |---|---|---|
 | Design YAML schema + parse + validate | ✅ | `examples/weather-agent.yaml` |
-| Assembler (slot ordering + content + 4 strategies + token estimate) | ✅ | Pure logic |
+| Assembler (slot ordering + content + overflow strategies + token estimate) | ✅ | Pure logic — 2 real strategies (`fixed` / `rolling`) + 2 stubs (`priority` / `summary`) |
 | Trace data model (`Trace` + `steps[]`) | ✅ | Provider-agnostic JSON |
 | OpenAI-compatible adapter (types + slot→message) | ✅ | Wire shape verified, HTTP wired |
 | Tool executor (`MockExecutor` + `HttpExecutor` + auth from env) | ✅ | Real reqwest, async |
 | Tool loop driver (`ToolLoop<A, E>`) | ✅ | max-steps guard, step recording |
 | Real tokenization (tiktoken-rs) | ✅ | `cl100k_base` / `o200k_base` per model |
+| SSE streaming (`src/llm/sse.rs`) | ✅ | v0.4.0 — fragmented bytes, CRLF, comments, `[DONE]` sentinel |
+| Trace persistence (SQLite, `src/store.rs`) | ✅ | v0.3.0 — `~/.ct/runs.db`; list / get / delete |
+| Multi-turn REPL (`src/multi_turn.rs`) | ✅ | v0.5.0 — conversations + turns persisted |
+| Compare mode (A/B, `src/compare.rs`) | ✅ | v0.6.0 — parallel arms + diff summary |
 | `ct validate` / `ct trace` / `ct run` CLI | ✅ | env vars for LLM config |
 | Tauri 2 + Svelte 5 UI (Compose + Trace tabs) | ✅ | Standalone .exe + .msi + NSIS |
 | Tauri ACL (dialog plugin permissions) | ✅ | `capabilities/default.json` |
-| 59 integration + unit tests | ✅ | All green |
+| 84 integration + unit tests | ✅ | All green |
 
-**Test counts** (run `cargo test`):
-- Lib unit: 19 (`src/tokenize.rs` adds 6)
+**Test counts** (run `cargo test` — 84 total):
+- Lib unit: 42
 - `tests/assembler.rs`: 11
 - `tests/executor.rs`: 12
-- `tests/loop.rs`: 5
+- `tests/loop.rs`: 7
 - `tests/openai_compat.rs`: 12
 
 ## 2. Architecture
 
 ```
-context-tools/                          ← workspace root (library + ct CLI)
+context_tools/                          ← repository root (library + ct CLI)
 ├── Cargo.toml                          ← library + ct bin
 ├── src/
 │   ├── lib.rs                          ← re-exports the public API
+│   ├── main.rs                         ← `ct` CLI (validate / trace / run)
 │   ├── types.rs                        ← Design / Slot / Strategy / ToolSpec
 │   ├── parser.rs                       ← YAML load + structural validation
 │   ├── trace.rs                        ← Trace / AssembledSlot / Step / StepDetails
@@ -46,14 +51,18 @@ context-tools/                          ← workspace root (library + ct CLI)
 │   ├── llm/
 │   │   ├── mod.rs                      ← LlmAdapter trait
 │   │   ├── types.rs                    ← ChatRequest / ChatResponse / Message / Tool / ToolCall
-│   │   └── openai_compat.rs            ← OpenAiAdapter (real reqwest) + slot→message translation
+│   │   ├── openai_compat.rs            ← OpenAiAdapter (real reqwest) + slot→message translation
+│   │   └── sse.rs                      ← custom SSE parser (stream_chat)
 │   ├── executor/
 │   │   ├── mod.rs                      ← ToolExecutor trait
 │   │   ├── types.rs                    ← ToolInvocation / ToolResult
 │   │   ├── auth.rs                     ← AuthResolver (api_key / bearer / none)
 │   │   ├── mock.rs                     ← MockExecutor (canned responses)
 │   │   └── http.rs                     ← HttpExecutor (build_request + async execute)
-│   └── tool_loop.rs                    ← ToolLoop<A, E> — model↔tools driver
+│   ├── tool_loop.rs                    ← ToolLoop<A, E> — model↔tools driver
+│   ├── store.rs                        ← SQLite persistence (runs / conversations / turns)
+│   ├── multi_turn.rs                   ← MultiTurnSession — REPL façade over Store + ToolLoop
+│   └── compare.rs                      ← run_compare — A/B side-by-side + diff summary
 ├── examples/
 │   ├── weather-agent.yaml              ← demo design
 │   ├── bad-*.yaml                      ← negative-validation fixtures
@@ -102,6 +111,13 @@ AuthHeader, AuthResolver
 
 // Loop
 ToolLoop<A, E>, LoopResult, DEFAULT_MAX_STEPS
+
+// Persistence (SQLite)
+Store, RunRecord, ConversationSummary, TurnRecord, default_db_path
+MultiTurnSession
+
+// Compare (A/B)
+run_compare, CompareArm, CompareArmSpec, DiffSummary
 ```
 
 ## 3. Tech Stack
@@ -132,8 +148,16 @@ ToolLoop<A, E>, LoopResult, DEFAULT_MAX_STEPS
 - **Pure logic is pure.** Assembler, parser, strategies, message translation have no I/O — easy to test, easy to replay deterministically.
 - **Real I/O is isolated** behind traits (`LlmAdapter`, `ToolExecutor`) so tests can substitute mocks.
 - **Provider-agnostic where it matters.** Trace schema + slot types + message types are OpenAI-shaped but don't reference OpenAI types in their names. The OpenAI-specific code lives in `llm/openai_compat.rs`.
-- **Deterministic strategies.** All overflow strategies produce the same output for the same input (modulo the LLM), so traces are replayable.
+- **Deterministic strategies.** All overflow strategies produce the same output for the same input (modulo the LLM), so traces are replayable. Note the split: `fixed` and `rolling` are real implementations, while `priority` and `summary` are **stubs**. The stubs act at two different stages: `priority` is text-level (truncates the resolved content to the slot budget — trace label `"priority (stub: truncate)"`, note `"priority strategy stub: truncated to budget"`), while `summary` is history-level and keeps every turn, unconditionally recording the note `"summary strategy stub: keeping all turns; LLM compression not yet implemented"` on a `history` slot. When the assembled text then exceeds the budget, the text-level pass adds `"summary strategy stub: truncated to budget"` and the label `"summary (stub: truncate)"`. The text-level note and the `strategy_applied` label only appear when the resolved content actually exceeds the slot budget; a `history` slot keeps its history-level note even when it is well inside its budget. The demo design `examples/weather-agent.yaml` deliberately uses both stubs (the `persona` slot uses `priority`, the `conversation` slot uses `summary`); both are annotated inline in that file.
 - **`async fn` in traits** is stable in Rust 1.75+. Use `impl Future + Send` returns, not `async_trait` crate.
+
+How the stub strategies surface in a trace (`src/assembler.rs`):
+
+| Slot kind | Strategy | History-level note | Text-level note | `strategy_applied` label |
+|---|---|---|---|---|
+| text slot (`rules` / `skills` / …) | `priority` | — | only when over budget: `priority strategy stub: truncated to budget` | only when over budget: `priority (stub: truncate)` |
+| text slot | `summary` | — | only when over budget: `summary strategy stub: truncated to budget` | only when over budget: `summary (stub: truncate)` |
+| `history` slot | `summary` | **always**: `summary strategy stub: keeping all turns; LLM compression not yet implemented` | only when over budget, added on top: `summary strategy stub: truncated to budget` | only when over budget: `summary (stub: truncate)` |
 
 ### Tooling
 - **Tests live in `tests/`** for integration, `#[cfg(test)] mod tests` for unit.
@@ -166,8 +190,8 @@ ToolLoop<A, E>, LoopResult, DEFAULT_MAX_STEPS
 
 ## 6. Roadmap
 
-The user has approved the following 5 features. **#1 is done**; #2–#5 remain.
-Recommended order in parentheses is mine; deviation is fine if the user pushes back.
+The user approved the following 5 features. **All 5 are done** — the notes
+below record what each one shipped.
 
 | # | Feature | Status | Recommended when | Depends on |
 |---|---|---|---|---|
@@ -203,7 +227,7 @@ Recommended order in parentheses is mine; deviation is fine if the user pushes b
 - Hook: `ToolLoop::with_store(store, design_path)` writer fires after each successful run; failures logged via `tracing::warn!` and never block the `LoopResult`
 - UI: topbar "🕘 History N" button toggles a floating `HistoryPanel` (most-recent-first, click to load trace into the Trace view)
 - Replay API: `#[tauri::command] list_runs(limit)`, `get_run(id)`, `delete_run(id)`
-- 7 unit tests in `store.rs` (`open_creates_db_and_parent_dir`, `save_and_count_and_list_round_trip`, `duplicate_idempotent`, `delete_round_trip`, `count_after_many_writes`, etc.)
+- 7 unit tests in `store.rs` (`open_creates_db_and_parent_dir`, `save_and_count_and_list_round_trip`, `migrate_is_idempotent`, `delete_run_removes_row`, `list_runs_respects_limit`, etc.)
 
 **#2 SSE streaming** ✅ Done (v0.4.0)
 - New trait method: `LlmAdapter::stream_chat(&ChatRequest) -> Pin<Box<dyn Stream<Item = Result<StreamDelta>> + Send>>`
@@ -230,9 +254,10 @@ Recommended order in parentheses is mine; deviation is fine if the user pushes b
   `TraceView` renders the synthesis step's content as the live
   accumulated text with a blinking cursor + soft pulse animation
   while streaming.
-- 7 SSE unit tests covering: 3-chunks-then-done, fragmented bytes,
+- 9 SSE unit tests covering: 3-chunks-then-done, fragmented bytes,
   comments + unknown fields, CRLF, malformed JSON, empty `data:`
-  lines, mid-payload chunk splits.
+  lines, mid-payload chunk splits, done-sentinel-does-not-stop-parsing,
+  done-sentinel-at-eof-without-trailing-newline.
 - 2 new loop integration tests verifying the `TraceEvent` sequence
   for both a single-chunk canned adapter and a two-chunk adapter.
 - Tool-call streaming NOT yet streamed inline (MVP only streams
@@ -321,10 +346,10 @@ Recommended order in parentheses is mine; deviation is fine if the user pushes b
   token counts, different step counts / tool-call detection.
 
 **All 5 roadmap features complete.** The product now has: YAML
-designer, schema-validated assembly + 4 strategies, real tokenizer,
-streaming LLM + typewriter trace view, persistent SQLite history,
-multi-turn REPL with persistence, and A/B compare mode with diff
-summary. v0.6.0.
+designer, schema-validated assembly (2 real strategies + 2 stubs),
+real tokenizer, streaming LLM + typewriter trace view, persistent
+SQLite history, multi-turn REPL with persistence, and A/B compare
+mode with diff summary. v0.6.0.
 
 ## 7. Known Issues / Gotchas
 
@@ -356,9 +381,15 @@ These bit us during development. Document them so they don't bite again.
 
 ## 8. Build & Test Commands
 
-From the workspace root `E:\Workspaces\context_tools`:
+All commands below run from the **repository root** — the directory that
+holds `Cargo.toml`. Inside the agent workspace that is `code/`; in a
+standalone checkout it is the repo root itself. Every path in this
+section is relative to that root.
 
 ```bash
+# From the workspace root
+cd code
+
 # Backend library + tests
 cargo build
 cargo test
@@ -383,12 +414,11 @@ ct run --design examples/weather-agent.yaml --turn '...' --mock --mock-responses
 
 ## 9. Reference
 
-- **User profile**: `C:\Users\myg13\.mavis\memory\user.md` — terse Chinese, decisive, ships fast
-- **Project workspace**: `E:\Workspaces\context_tools\`
+- **Repository root**: the directory holding `Cargo.toml` — inside the agent workspace it is `code/`. All paths below are relative to it.
 - **Build artifacts** (largest to smallest):
   - `ui/src-tauri/target/release/context-tools-ui.exe` — 33 MB, standalone
-  - `ui/src-tauri/target/release/bundle/msi/Context Tools_0.1.0_x64_en-US.msi` — 12 MB
-  - `ui/src-tauri/target/release/bundle/nsis/Context Tools_0.1.0_x64-setup.exe` — 7.6 MB
+  - `ui/src-tauri/target/release/bundle/msi/Context Tools_0.6.0_x64_en-US.msi` — 12 MB
+  - `ui/src-tauri/target/release/bundle/nsis/Context Tools_0.6.0_x64-setup.exe` — 7.6 MB
   - `target/release/ct.exe` — 4.7 MB, CLI
 
 ## 10. Hand-off checklist (for the next session)
@@ -396,7 +426,8 @@ ct run --design examples/weather-agent.yaml --turn '...' --mock --mock-responses
 When starting the next Mavis session to continue work:
 
 - [ ] Read this file first.
-- [ ] Run `cargo test` — confirm 59/59 green before changing anything.
-- [ ] If working on #4 (SQLite), start with `src/store.rs` + new `rusqlite` dep, then schema, then `ToolLoop` write-hook, then Tauri command, then UI.
+- [ ] Run `cargo test` — confirm 84/84 green before changing anything.
+- [ ] Run `cargo build --all-targets` — the build is warning-clean as of v0.6.0; keep it that way.
+- [ ] The 5 planned features are all done; pick work from the known limitations in §7 (e.g. real `priority` / `summary` strategies, retry / backoff on LLM calls).
 - [ ] If API-key handling touches your code path, run the safety check from §5.
 - [ ] After any non-trivial change, update the status table in §1 and the test counts.
