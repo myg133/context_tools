@@ -8,11 +8,11 @@
 | 需求编号 | 名称 | 优先级 | 状态 | 负责人 | Worktree |
 |---------|------|--------|------|--------|----------|
 | REQ-001 | 修正文档漂移与编译告警 | P2 | 已完成 | ba-mavis | （已回收） |
-| REQ-002 | Agent 会话 token 用量分析（含外部 agent 日志导入） | P1 | 已验证 | ba-mavis | feature-REQ-002（PR #2 待合并） |
+| REQ-002 | Agent 会话 token 用量分析（含外部 agent 日志导入） | P1 | 已完成 | ba-mavis | （已回收） |
 
 ## 进度
 
-- 总需求: 2 | 已完成: 1 | 进行中: 0 | 待开始: 0 | 待验证: 0 | 已验证: 1
+- 总需求: 2 | 已完成: 2 | 进行中: 0 | 待开始: 0 | 待验证: 0 | 已验证: 0
 
 ## 备注
 
@@ -24,6 +24,12 @@
   **口径已拍板：只统计 token，不出金额**（不引入单价表、不落金额字段）。
 - REQ-002 已于 2026-12-11 16:35 推进至**已验证**并开 PR #2（`feature/REQ-002` → `develop`，MERGEABLE/CLEAN）。
   BA 最终门禁：主 crate 与 `ui/src-tauri` 均 0 告警、**111 测试全绿**（84 基线一条不少 + 27 新增）、
-  `ct validate` EXIT=0、金额关键词 0 命中、三锁文件零 diff。**尚未合并**；worktree 与分支待合并后回收。
+  `ct validate` EXIT=0、金额关键词 0 命中、三锁文件零 diff。
+  **已于 17:00 合并**（merge commit `7b97a48`，9 commits / 28 文件 / +4,524 −79）；
+  合并后在 `code/`（`develop@7b97a48`）复跑门禁：0 告警、111 测试全绿、`ct validate` EXIT=0。
+  worktree 与分支已回收（详见 `dispatch/cleanup-log.md`）。
+- **本迭代两项需求均已交付**（REQ-001 文档漂移 / REQ-002 token 用量分析）。
+  REQ-002 的后续项已明确留待另开需求：N-01（`first_ts_ms` 改 `Option`）、F-06（增量导入）、
+  Continue 适配器（无 token 字段只能估算）、Compare 的语义质量分。
 - 状态流转由 BA 独占写入；Dev / QA 不直接改 `status.md`。
 - 公开仓库（PUBLIC）内的内部标识处置已拍板：**保持现状，不抹除**。`demand` 分支上的本机主机名与内部 session id 保留原样，不改写 Git 历史，也不改当前版本内容——理由是这类标识无密钥/无凭据，且流程留痕（status 历史、认领表、回收日志）本身需要这些标识自洽。后续 BA 巡检不再重复提出此议题；若仓库可见性改为 PRIVATE 则同样无需处理。

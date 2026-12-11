@@ -1,8 +1,8 @@
 # 状态：REQ-002
 
-- **状态**: 已验证
+- **状态**: 已完成
 - **更新者**: ba-mavis-20261211112500-c7f3
-- **更新时间**: 2026-12-11 16:35
+- **更新时间**: 2026-12-11 17:00
 
 ## 状态历史
 
@@ -21,6 +21,7 @@
 | 2026-12-11 16:27 | 待验证 | 待验证 | ba-mavis-20261211112500-c7f3 | 补 N-02（`986a979`）：Dev 加 `ac006_a_non_unique_constraint_violation_is_not_silently_skipped`，用同构更严表（`turn_id NOT NULL`）+ 生产路径 `save_usage_records` 造非 UNIQUE 冲突，并加**对照实验**证明 `OR IGNORE` 确实会吞掉该违规。变异体下 **23 绿 / 1 红**，精确复现 QA 的缺口。测试 110 → 111。随后 Dev 主动报出文档计数漂移（`110`/`usage (23)` 未随更新），BA 派其修 4 处并**要求自查对账**（文档分项之和 == `cargo test` 之和）|
 | 2026-12-11 16:33 | 待验证 | 待验证 | ba-mavis-20261211112500-c7f3 | 修订 AC-009（B-09，`45b4cf5`）：比对必须是**加权全局比值** `SUM(cache_read)/SUM(prompt)`，**禁止**各会话占比的算术平均（后者只在会话调用数相等时成立）。核实 `ac009` 原第二条断言正是算术平均，且夹具每行 token 相同导致规模不等也无效。Dev 修（`af683db`）：新夹具同时打破「规模相等」与「比值相同」（30/10/3 次调用，比值 0.95/0.90/0.50），实测加权 0.9391 vs 算术平均 0.7833（差 0.156），并加**夹具守卫断言**（若将来夹具退化，该断言转红）。变异（把 AGG_EXPR 换成先算每会话再平均）→ 转红，还原 → 转绿 |
 | 2026-12-11 16:35 | 待验证 | 已验证 | ba-mavis-20261211112500-c7f3 | QA 判「可提交 PR」，其全部建议均已闭环（N-02 已补、B-09 已修；N-01 经判定留后续）。**BA 最终门禁**：两 crate（主 crate + `ui/src-tauri`）均 **0 告警**；**111 passed / 0 failed**（lib 45 + assembler 11 + executor 12 + loop 7 + openai_compat 12 + usage 24）；`ct validate` EXIT=0；金额词 0；三锁文件零 diff。范围蔓延定性为「必要前置/无害死代码清理」，**须在 PR 单独登记**（AC 已写入「明确不在本需求范围」）。决定开 PR 入 `develop` |
+| 2026-12-11 17:00 | 已验证 | 已完成 | ba-mavis-20261211112500-c7f3 | PR #2 合并入 `develop`（merge commit `7b97a48`，base `develop` ← head `feature/REQ-002`，https://github.com/myg133/context_tools/pull/2，9 commits / 28 文件 / +4,524 −79）。**BA 合并后复跑门禁**（在 `code/` = `develop@7b97a48`）：主 crate 告警 **0**、**111 passed / 0 failed**、`ct validate` EXIT=0。生命周期回收完成：`feature-REQ-002` worktree 移除（`aw claim release --remove-worktree`）、本地分支 `feature/REQ-002` 删除（was `af683db`）、远端同名分支删除（SSH 首次断连，重试成功）、`git remote prune` 清理陈旧引用、aw 认领释放（`claim list` 已空）。详见 `BA/dispatch/cleanup-log.md` |
 
 ## 退回原因
 
