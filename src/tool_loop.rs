@@ -177,6 +177,11 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
         let mut steps: Vec<Step> = Vec::new();
         let mut tool_outputs: HashMap<String, String> = HashMap::new();
         let mut llm_total_tokens: u64 = 0;
+        // This run's LLM-call usage records. They are written into the
+        // normalized usage table right after the run is stored, so
+        // "my own sessions" and imported external sessions end up in
+        // the same table and can be aggregated side by side.
+        let mut usage_records: Vec<crate::usage::UsageRecord> = Vec::new();
         let mut step_index = 0usize;
         // Tracks the step index we're currently narrating via the sink,
         // so StepChunk events can be tagged correctly. `None` while
@@ -276,13 +281,38 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
             // kind might actually be ModelSynthesis (text, no tools).
             // We decide after seeing tool_calls.
             let step_latency = step_start.elapsed();
+            // One timestamp for the step *and* for its usage record,
+            // so a later backfill of the stored trace reproduces the
+            // same idempotency key.
+            let step_timestamp =
+                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
 
-            let usage_tokens = response
-                .usage
-                .as_ref()
-                .map(|u| (u.prompt_tokens, u.completion_tokens, u.total_tokens));
-            if let Some((_, _, t)) = usage_tokens {
-                llm_total_tokens += t as u64;
+            // The provider's usage report. The non-streaming and the
+            // streaming path build the very same shape, so the six
+            // normalized counters never diverge between them.
+            let usage = response.usage.clone();
+            if let Some(u) = &usage {
+                llm_total_tokens += u.total_tokens as u64;
+                // Collect this call's usage; it is written into the
+                // normalized usage table as soon as the run is saved
+                // (see the end of this function).
+                usage_records.push(crate::usage::UsageRecord {
+                    source: crate::usage::AgentSource::SelfRuns,
+                    source_row_id: None,
+                    // The run id is only known once the run has been
+                    // stored — it is filled in below.
+                    session_id: String::new(),
+                    turn_id: Some(format!("step-{step_index}")),
+                    agent_name: None,
+                    model: Some(self.design.model.clone()),
+                    ts_ms: crate::usage::self_runs::parse_timestamp_ms(&step_timestamp),
+                    input_tokens: u.input_tokens.map(|v| v as u64),
+                    output_tokens: u.output_tokens.map(|v| v as u64),
+                    reasoning_tokens: u.reasoning_tokens.map(|v| v as u64),
+                    cache_read_tokens: u.cache_read_tokens.map(|v| v as u64),
+                    cache_write_tokens: u.cache_write_tokens.map(|v| v as u64),
+                    latency_ms: Some(step_latency.as_millis() as u64),
+                });
             }
 
             // Branch on whether the model wants to call tools.
@@ -296,11 +326,15 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
                 let step = Step {
                     step_index,
                     kind: StepKind::ModelDecision,
-                    timestamp: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    timestamp: step_timestamp.clone(),
                     latency_ms: step_latency.as_millis() as u64,
-                    prompt_tokens: usage_tokens.map(|(p, _, _)| p),
-                    completion_tokens: usage_tokens.map(|(_, c, _)| c),
-                    total_tokens: usage_tokens.map(|(_, _, t)| t),
+                    prompt_tokens: usage.as_ref().map(|u| u.prompt_tokens),
+                    completion_tokens: usage.as_ref().map(|u| u.completion_tokens),
+                    total_tokens: usage.as_ref().map(|u| u.total_tokens),
+                    input_tokens: usage.as_ref().and_then(|u| u.input_tokens),
+                    reasoning_tokens: usage.as_ref().and_then(|u| u.reasoning_tokens),
+                    cache_read_tokens: usage.as_ref().and_then(|u| u.cache_read_tokens),
+                    cache_write_tokens: usage.as_ref().and_then(|u| u.cache_write_tokens),
                     details: Some(StepDetails::ModelDecision {
                         messages_count: current_request.messages.len(),
                         tool_calls_count: tool_calls.len(),
@@ -352,12 +386,15 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
                     let tool_step = Step {
                         step_index: llm_step_index,
                         kind: StepKind::ToolExecution,
-                        timestamp: chrono::Utc::now()
-                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                        timestamp: step_timestamp.clone(),
                         latency_ms: tool_step_latency.as_millis() as u64,
                         prompt_tokens: None,
                         completion_tokens: None,
                         total_tokens: None,
+                        input_tokens: None,
+                        reasoning_tokens: None,
+                        cache_read_tokens: None,
+                        cache_write_tokens: None,
                         details: Some(StepDetails::ToolExecution {
                             tool_name: tc.function.name.clone(),
                             arguments,
@@ -406,11 +443,15 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
             let synthesis_step = Step {
                 step_index,
                 kind: StepKind::ModelSynthesis,
-                timestamp: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                timestamp: step_timestamp.clone(),
                 latency_ms: step_latency.as_millis() as u64,
-                prompt_tokens: usage_tokens.map(|(p, _, _)| p),
-                completion_tokens: usage_tokens.map(|(_, c, _)| c),
-                total_tokens: usage_tokens.map(|(_, _, t)| t),
+                prompt_tokens: usage.as_ref().map(|u| u.prompt_tokens),
+                completion_tokens: usage.as_ref().map(|u| u.completion_tokens),
+                total_tokens: usage.as_ref().map(|u| u.total_tokens),
+                input_tokens: usage.as_ref().and_then(|u| u.input_tokens),
+                reasoning_tokens: usage.as_ref().and_then(|u| u.reasoning_tokens),
+                cache_read_tokens: usage.as_ref().and_then(|u| u.cache_read_tokens),
+                cache_write_tokens: usage.as_ref().and_then(|u| u.cache_write_tokens),
                 details: Some(StepDetails::ModelSynthesis {
                     content: final_text.clone(),
                     finish_reason: response
@@ -455,11 +496,32 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
         // but never blocks the loop result.
         if let Some(store) = &self.store {
             let path = self.design_path.as_deref().unwrap_or("");
-            if let Err(e) = store.save_trace(path, &final_response, &final_trace) {
-                tracing::warn!(
-                    error = %e,
-                    "failed to save run to store (loop result is still returned)"
-                );
+            match store.save_trace(path, &final_response, &final_trace) {
+                Ok(run_id) => {
+                    // Write this run's usage into the normalized usage
+                    // table. The counters come straight from the
+                    // provider responses captured above — not from
+                    // re-parsing the stored trace.
+                    let records: Vec<crate::usage::UsageRecord> = usage_records
+                        .iter()
+                        .map(|r| crate::usage::UsageRecord {
+                            session_id: crate::usage::self_runs::SelfRuns::session_id_for_run(run_id),
+                            ..r.clone()
+                        })
+                        .collect();
+                    if let Err(e) = store.save_usage_records(&records) {
+                        tracing::warn!(
+                            error = %e,
+                            "failed to write usage records to store (run is still saved)"
+                        );
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        error = %e,
+                        "failed to save run to store (loop result is still returned)"
+                    );
+                }
             }
         }
 
@@ -512,11 +574,10 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
             }
             if let Some(usage_obj) = delta.get("usage") {
                 if usage_obj.is_object() {
-                    usage = Some(crate::llm::types::Usage {
-                        prompt_tokens: usage_obj["prompt_tokens"].as_u64().unwrap_or(0) as u32,
-                        completion_tokens: usage_obj["completion_tokens"].as_u64().unwrap_or(0) as u32,
-                        total_tokens: usage_obj["total_tokens"].as_u64().unwrap_or(0) as u32,
-                    });
+                    // Built through the very same constructor the
+                    // non-streaming path uses, so both paths report
+                    // the same six counters for the same usage object.
+                    usage = crate::llm::types::Usage::from_json(usage_obj);
                 }
             }
             // Per OpenAI spec, the choice we care about is choices[0].

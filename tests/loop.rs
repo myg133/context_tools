@@ -172,6 +172,13 @@ fn response_with_tool_call(name: &str, args: &str, id: &str) -> ChatResponse {
             prompt_tokens: 200,
             completion_tokens: 20,
             total_tokens: 220,
+            // The provider reported no cache split — the whole prompt
+            // counts as new input and the cache counters stay unknown.
+            input_tokens: Some(200),
+            output_tokens: Some(20),
+            reasoning_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
         }),
     }
 }
@@ -193,6 +200,11 @@ fn response_with_text(text: &str) -> ChatResponse {
             prompt_tokens: 250,
             completion_tokens: 30,
             total_tokens: 280,
+            input_tokens: Some(250),
+            output_tokens: Some(30),
+            reasoning_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
         }),
     }
 }

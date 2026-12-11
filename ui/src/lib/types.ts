@@ -170,3 +170,60 @@ export type CompareEvent =
   | { type: "update"; side: CompareSide; event: TraceEvent }
   | { type: "complete"; left: Trace; right: Trace; left_elapsed_ms: number; right_elapsed_ms: number }
   | { type: "error"; side: CompareSide | null; message: string };
+
+// ---------------------------------------------------------------------------
+// Token usage.
+//
+// Token metrics only — the usage model carries no monetary value of any
+// kind, and a counter the source did not report arrives as `null` (which
+// is *not* the same as 0).
+// ---------------------------------------------------------------------------
+
+/// Totals for a group of usage records.
+export interface TokenTotals {
+  llm_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  /** input + cache_read + cache_write */
+  prompt_tokens: number;
+  /** prompt + output + reasoning */
+  total_tokens: number;
+  /** cache_read / prompt — `null` when the prompt is empty. */
+  cache_hit_ratio: number | null;
+}
+
+/// Usage of one session.
+export interface SessionUsage {
+  source: string;
+  session_id: string;
+  title?: string | null;
+  agent_name?: string | null;
+  llm_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  prompt_tokens: number;
+  total_tokens: number;
+  cache_hit_ratio: number | null;
+  first_ts_ms: number;
+  last_ts_ms: number;
+}
+
+/// One bucket of a dimension breakdown (a day, a model, an agent).
+export interface DimensionUsage {
+  key: string;
+  totals: TokenTotals;
+}
+
+/// What one import did.
+export interface ImportStats {
+  scanned: number;
+  inserted: number;
+  skipped: number;
+  sessions: number;
+}

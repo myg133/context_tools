@@ -207,6 +207,10 @@ impl Store {
                     ON turns(conversation_id, turn_index);",
             )
             .context("applying schema migrations")?;
+
+        // Normalized token usage tables. These are **new** — the three
+        // tables above keep their structure and meaning untouched.
+        crate::usage::db::migrate(&self.lock())?;
         Ok(())
     }
 
@@ -475,6 +479,70 @@ impl Store {
             )
             .context("renaming conversation")?;
         Ok(n > 0)
+    }
+
+    // ========================================================================
+    // Normalized token usage.
+    //
+    // The usage table holds records from every source (this tool's own
+    // runs and imported external agent logs) in one shape, so they can
+    // be aggregated side by side. Token metrics only.
+    // ========================================================================
+
+    /// Write usage records into the normalized usage table.
+    ///
+    /// The write is idempotent: a record whose idempotency key is
+    /// already present is skipped, so replaying the same import never
+    /// grows the table.
+    pub fn save_usage_records(
+        &self,
+        records: &[crate::usage::UsageRecord],
+    ) -> Result<crate::usage::ImportStats> {
+        let mut conn = self.lock();
+        crate::usage::db::insert_records(&mut conn, records)
+    }
+
+    /// Write (or refresh) the session metadata of an import.
+    pub fn save_usage_sessions(
+        &self,
+        sessions: &[crate::usage::SessionRecord],
+    ) -> Result<usize> {
+        let mut conn = self.lock();
+        crate::usage::db::insert_sessions(&mut conn, sessions)
+    }
+
+    /// Per-session token usage, aggregated in SQL.
+    pub fn usage_sessions(&self, limit: Option<u32>) -> Result<Vec<crate::usage::SessionUsage>> {
+        let conn = self.lock();
+        crate::usage::db::session_totals(&conn, limit)
+    }
+
+    /// Global token totals, aggregated in SQL.
+    pub fn usage_totals(&self) -> Result<crate::usage::TokenTotals> {
+        let conn = self.lock();
+        crate::usage::db::global_totals(&conn)
+    }
+
+    /// Token usage broken down by day, model or agent — aggregated in
+    /// SQL.
+    pub fn usage_by_dimension(
+        &self,
+        dim: crate::usage::UsageDimension,
+    ) -> Result<Vec<crate::usage::DimensionUsage>> {
+        let conn = self.lock();
+        crate::usage::db::dimension_totals(&conn, dim)
+    }
+
+    /// How many usage records are stored?
+    pub fn count_usage_records(&self) -> Result<i64> {
+        let conn = self.lock();
+        crate::usage::db::count_records(&conn)
+    }
+
+    /// The source identifiers present in the usage table.
+    pub fn usage_sources(&self) -> Result<Vec<String>> {
+        let conn = self.lock();
+        crate::usage::db::sources(&conn)
     }
 
     /// Append a turn (user or assistant) to a conversation. The

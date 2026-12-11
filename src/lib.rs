@@ -15,6 +15,7 @@ pub mod tokenize;
 pub mod store;
 pub mod multi_turn;
 pub mod compare;
+pub mod usage;
 
 pub use types::{Design, Position, Slot, SlotKind, Strategy, ToolSpec};
 pub use trace::{
@@ -40,3 +41,8 @@ pub use tool_loop::{LoopResult, ToolLoop, DEFAULT_MAX_STEPS};
 pub use tokenize::{Encoding, TiktokenEstimator};
 pub use store::{default_db_path, ConversationSummary, RunRecord, Store, TurnRecord};
 pub use multi_turn::MultiTurnSession;
+
+pub use usage::{
+    AgentSource, DimensionUsage, ImportStats, MCodeRuntimeDb, SessionRecord, SessionUsage,
+    SelfRuns, TokenTotals, UsageDimension, UsageRecord, UsageSource,
+};

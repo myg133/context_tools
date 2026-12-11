@@ -1,14 +1,15 @@
 <script lang="ts">
-  import type { Design, Trace, TraceEvent } from "../lib/types";
+  import type { Design, Trace, TraceEvent } from "./lib/types";
   import ComposeView from "./lib/components/ComposeView.svelte";
   import TraceView from "./lib/components/TraceView.svelte";
   import ChatView from "./lib/components/ChatView.svelte";
   import CompareView from "./lib/components/CompareView.svelte";
+  import UsageView from "./lib/components/UsageView.svelte";
   import HistoryPanel from "./lib/components/HistoryPanel.svelte";
   import { invoke, Channel } from "@tauri-apps/api/core";
   import { open, save } from "@tauri-apps/plugin-dialog";
 
-  type Tab = "compose" | "chat" | "trace" | "compare";
+  type Tab = "compose" | "chat" | "trace" | "compare" | "usage";
   let activeTab = $state<Tab>("compose");
 
   // Design + trace state.
@@ -139,18 +140,6 @@
       return crypto.randomUUID();
     }
     return `uid-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
-  }
-
-  async function loadTraceByPath(path: string) {
-    if (!path.trim()) return;
-    errorMsg = null;
-    try {
-      const t = await invoke<Trace>("load_trace", { path });
-      trace = t;
-      activeTab = "trace";
-    } catch (e) {
-      errorMsg = `load_trace(${path}) failed: ${e}`;
-    }
   }
 
   async function runTurn() {
@@ -293,11 +282,10 @@
   function extractFinalResponse(t: Trace): string {
     for (let i = t.steps.length - 1; i >= 0; i--) {
       const s = t.steps[i];
-      if (
-        s.kind === "model_synthesis" &&
-        s.details?.details_kind === "model_synthesis"
-      ) {
-        return s.details.content;
+      // The Rust side flattens `StepDetails` into the step, so the
+      // discriminator and the content sit at the top level.
+      if (s.kind === "model_synthesis" && s.details_kind === "model_synthesis") {
+        return s.content ?? "";
       }
     }
     return "";
@@ -421,6 +409,13 @@
       >
         Compare
       </button>
+      <button
+        class="tab"
+        class:active={activeTab === "usage"}
+        onclick={() => (activeTab = "usage")}
+      >
+        Usage
+      </button>
     </nav>
 
     <div class="actions">
@@ -540,6 +535,8 @@
           </div>
         </div>
       {/if}
+    {:else if activeTab === "usage"}
+      <UsageView />
     {:else if activeTab === "compare"}
       <CompareView
         {apiKey}

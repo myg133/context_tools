@@ -288,11 +288,10 @@
   function extractFinalResponse(t: Trace): string {
     for (let i = t.steps.length - 1; i >= 0; i--) {
       const s = t.steps[i];
-      if (
-        s.kind === "model_synthesis" &&
-        s.details?.details_kind === "model_synthesis"
-      ) {
-        return s.details.content;
+      // The Rust side flattens `StepDetails` into the step, so the
+      // discriminator and the content sit at the top level.
+      if (s.kind === "model_synthesis" && s.details_kind === "model_synthesis") {
+        return s.content ?? "";
       }
     }
     return "";

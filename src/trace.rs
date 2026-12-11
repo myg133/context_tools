@@ -1,7 +1,7 @@
 //! Per-turn trace data model.
 //!
 //! The trace is the user's window into "what happened this turn" — every
-//! slot's resolved content, token cost, and which strategy (if any) ran.
+//! slot's resolved content, token 用量, and which strategy (if any) ran.
 //! Designed to be replayed, diffed across variants, and serialized as
 //! JSON for the UI to consume.
 //!
@@ -124,6 +124,20 @@ pub struct Step {
     pub completion_tokens: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_tokens: Option<u32>,
+    /// New-input tokens — the prompt minus the cached portion. `None`
+    /// when the provider reported no cache split (and for traces
+    /// recorded before this field existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u32>,
+    /// Reasoning tokens, when the provider reported them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u32>,
+    /// Tokens served from the provider's prompt cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u32>,
+    /// Tokens written to the provider's prompt cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u32>,
     #[serde(default, flatten, skip_serializing_if = "Option::is_none")]
     pub details: Option<StepDetails>,
 }
