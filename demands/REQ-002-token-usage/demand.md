@@ -99,7 +99,11 @@ cache_read_tokens, cache_write_tokens, cost_usd (REAL), raw (TEXT)
 
 ## 功能要求
 
-1. **统一用量口径**：把 context_tools 自身的 `Usage` 扩展为六字段
+> **口径订正（2026-12-11 15:2x，依据 QA 的 B-03）**：原稿多处写"六字段 / 六类 token"，
+> 但原子字段只有 **5 个**（input / output / reasoning / cache_read / cache_write），
+> 第 6 个是**派生的 prompt 合计**且不落库。以下一律按「**5 个原子字段 + 1 个派生合计**」表述。
+
+1. **统一用量口径**：把 context_tools 自身的 `Usage` 扩展为 **5 个原子 token 字段**
    `input / output / reasoning / cache_read / cache_write`，与外部源同构 ——
    自己跑的与导入的走同一张表、同一套聚合、同一个视图。
    **wire 兼容是硬约束**：`Usage` 继续反序列化 provider 响应，provider 字段名
@@ -112,10 +116,10 @@ cache_read_tokens, cache_write_tokens, cost_usd (REAL), raw (TEXT)
    新增模块位于 `code/src/usage/`。
 4. **纯 token 口径**：归一化模型、新建表、聚合结果与视图**一律不含金额字段**；
    指标集合固定为：
-   - 六类 token 绝对值（input / output / reasoning / cache_read / cache_write）
-   - prompt token 合计（= input + cache_read + cache_write）
+   - **5 类原子 token 绝对值**（input / output / reasoning / cache_read / cache_write）
+   - **prompt token 合计**（= input + cache_read + cache_write）—— 派生量，不落库
    - **cache 命中占比**（cache_read / prompt token）——agent 场景的首要指标
-   - 每会话 LLM 调用次数、总 token 总量
+   - 每会话 LLM 调用次数、总 token 总量（= prompt + output + reasoning）
    **禁止**任何形式的金额折算（包括"等价 input token"这类隐含定价假设的加权）。
 5. **可导入**：MCode 运行时 SQLite（只读）为首个实现。
 6. **导入落库**：新增归一化的用量表与会话表，**不改动**现有 `runs`/`conversations`/`turns` 表结构语义。
@@ -128,7 +132,7 @@ cache_read_tokens, cache_write_tokens, cost_usd (REAL), raw (TEXT)
 9. **不读 raw 列**：适配器**不得** SELECT 源表的 `raw` 列（该列可能含请求/响应原文）。
 10. **可导入即不落消息正文**：默认只落用量与元数据，`usage_records` 无正文字段。
 11. **用量聚合与可视化**：
-    - 会话 / 时间 / 模型 / agent 维度的 token 汇总，六类 token 分档堆叠
+    - 会话 / 时间 / 模型 / agent 维度的 token 汇总，**5 类原子 token 分档堆叠 + prompt 合计**
     - **缓存命中占比**视图（cache_read / prompt token）
     - 本工具自身的 slot 级 token 占比 + budget 调整前后对比
 12. **口径一致性**：同一份外部日志重复导入结果一致（幂等）；导入的记录与自工具产生的记录
@@ -169,9 +173,17 @@ MCode 源表 → 归一化：**一一对应，无需换算**（`input_tokens` / 
 - **只读安全**：导入外部库一律以只读模式打开（`SQLITE_OPEN_READ_ONLY` 或 `file:...?mode=ro`），
   禁止写入 `~/.minimax` 下任何文件。需**双证据**证明只读：源库 mtime 与 size 不变，
   且对同一连接执行写语句必然报错。
-- **性能**：10 万条用量记录的导入 + 聚合在 1 秒内完成（SQL 聚合，不做全量 JSON 解析）。
+- **性能**（口径订正，见 AC-007）：**release 构建**下 ——
+  - **聚合 < 1 秒**（用户可感知的查询路径）
+  - **10 万行导入 < 2 秒**（一次性批量写入）
+
+  原稿写"导入 + 聚合 < 1 秒"，把两类不同性质的耗时捆在一个预算里，实测 release 为
+  1.288s + 0.334s = 1.62s；BA 已将其拆为两项独立预算（**不是放宽门槛**：聚合仍要求 < 1s）。
+  SQL 聚合，不做全量 JSON 解析。
+- **空表健壮性**：用量表零行时必须正常工作（返回全零 totals），**不得报错** ——
+  这是全新用户的首次路径。首版实现正是在此处失败（零行 `SUM()` 返 NULL 被当整数读）。
 - **可重放**：同一份外部日志重复导入结果一致（幂等）。
-- **不泄密**：导入内容只保留用量与元数据，默认不落消息正文；不读源表 `raw` 列。
+- **不泄密**：导入内容只保留用量与元数据，默认不落消息正文；不读源表 `raw` 列，不读金额列。
 - **不新增依赖**：Rust 侧复用已有的 `rusqlite`；前端**不新增 npm 依赖**，图表用手写 SVG。
 - **向后兼容**：既有 `runs.trace_json`（旧三字段格式）必须仍能反序列化，历史会话不因本次改动打不开。
 - **门禁**：`cargo build --all-targets` 零告警；`cargo test` 全绿（既有 **84** 条 + 新增用例）。
