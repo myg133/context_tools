@@ -1,0 +1,10 @@
+{
+  "req": "REQ-001",
+  "branch": "feature/REQ-001",
+  "agent_id": "pcA-ba-1",
+  "session_id": "ba-mavis-20261211112500-c7f3",
+  "owner": "pcA-ba-1",
+  "base_branch": "develop",
+  "created_at": "2026-12-11T11:46:16+08:00",
+  "demand_dir": "BA/demands/REQ-001-doc-drift"
+}
