@@ -408,13 +408,9 @@ ct run --design examples/weather-agent.yaml --turn '...' --mock --mock-responses
 - **Repository root**: the directory holding `Cargo.toml` — inside the agent workspace it is `code/`. All paths below are relative to it.
 - **Build artifacts** (largest to smallest):
   - `ui/src-tauri/target/release/context-tools-ui.exe` — 33 MB, standalone
-  - `ui/src-tauri/target/release/bundle/msi/Context Tools_0.1.0_x64_en-US.msi` — 12 MB
-  - `ui/src-tauri/target/release/bundle/nsis/Context Tools_0.1.0_x64-setup.exe` — 7.6 MB
+  - `ui/src-tauri/target/release/bundle/msi/Context Tools_0.6.0_x64_en-US.msi` — 12 MB
+  - `ui/src-tauri/target/release/bundle/nsis/Context Tools_0.6.0_x64-setup.exe` — 7.6 MB
   - `target/release/ct.exe` — 4.7 MB, CLI
-
-> The two bundle filenames carry `0.1.0` because the Tauri **packaging**
-> version still comes from `ui/src-tauri/Cargo.toml` + `ui/src-tauri/tauri.conf.json`
-> (`0.1.0`). It is tracked separately from the crate version (`0.6.0`).
 
 ## 10. Hand-off checklist (for the next session)
 
