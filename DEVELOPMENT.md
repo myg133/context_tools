@@ -23,7 +23,7 @@ End-to-end verified against a real OpenAI-compatible endpoint
 | Trace persistence (SQLite, `src/store.rs`) | ✅ | v0.3.0 — `~/.ct/runs.db`; list / get / delete |
 | Multi-turn REPL (`src/multi_turn.rs`) | ✅ | v0.5.0 — conversations + turns persisted |
 | Compare mode (A/B, `src/compare.rs`) | ✅ | v0.6.0 — parallel arms + diff summary |
-| Token usage analysis (`src/usage/`) | ✅ | v0.7.0 — normalized model + MCode adapter (read-only) + SQL aggregation |
+| Token usage analysis (`src/usage/`) | ✅ | normalized model + MCode adapter (read-only) + SQL aggregation |
 | `ct validate` / `ct trace` / `ct run` / `ct usage` CLI | ✅ | env vars for LLM config |
 | Tauri 2 + Svelte 5 UI (Compose + Trace tabs) | ✅ | Standalone .exe + .msi + NSIS |
 | Tauri ACL (dialog plugin permissions) | ✅ | `capabilities/default.json` |
