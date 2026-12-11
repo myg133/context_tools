@@ -1,6 +1,4 @@
 <script lang="ts">
-  import type { Trace } from "../types";
-
   interface RunRecord {
     id: number;
     design_name: string;

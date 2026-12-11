@@ -132,12 +132,163 @@ impl ChatRequest {
     }
 }
 
-/// Token usage reported by the provider, when available.
+/// Provider-reported breakdown of the **prompt** side.
+///
+/// OpenAI-compatible responses carry this as
+/// `prompt_tokens_details.cached_tokens` — the part of the prompt
+/// that was served from the provider's cache.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PromptTokensDetails {
+    /// Tokens served from the provider's prompt cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u32>,
+}
+
+/// Provider-reported breakdown of the **completion** side.
+///
+/// OpenAI-compatible responses carry this as
+/// `completion_tokens_details.reasoning_tokens`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CompletionTokensDetails {
+    /// Tokens spent on the model's reasoning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u32>,
+}
+
+/// The raw shape of a provider's `usage` object.
+///
+/// This is the *wire* view: the three OpenAI-compatible counters plus
+/// the two optional breakdown sub-objects. Every optional field carries
+/// `#[serde(default)]`, so a response that omits them still parses and
+/// the missing half stays `None` (never silently `0`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Usage {
+pub struct UsageWire {
     pub prompt_tokens: u32,
     pub completion_tokens: u32,
     pub total_tokens: u32,
+    /// `prompt_tokens_details` — cached portion of the prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_tokens_details: Option<PromptTokensDetails>,
+    /// `completion_tokens_details` — reasoning portion of the output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_tokens_details: Option<CompletionTokensDetails>,
+    /// Flattened normalized view. Accepted (and preferred when
+    /// present) so a previously serialized [`Usage`] round-trips
+    /// without losing the cache split.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u32>,
+}
+
+/// Token usage reported by the provider, when available.
+///
+/// **Wire compatibility is a hard constraint.** `prompt_tokens` /
+/// `completion_tokens` / `total_tokens` keep their provider names, so
+/// an OpenAI-compatible response parses exactly as before.
+///
+/// The five additional fields are the **normalized six-class view**
+/// (input / output / reasoning / cache_read / cache_write) that makes
+/// this tool's own runs comparable with imported external agent logs.
+///
+/// The provider semantics are mapped explicitly (see
+/// [`UsageWire`] → [`Usage`]):
+///
+/// | field | value |
+/// |---|---|
+/// | `input_tokens` | `prompt_tokens − cached_tokens` (or `prompt_tokens` when the provider reported no cache split) |
+/// | `output_tokens` | `completion_tokens` |
+/// | `reasoning_tokens` | `completion_tokens_details.reasoning_tokens` |
+/// | `cache_read_tokens` | `prompt_tokens_details.cached_tokens` |
+/// | `cache_write_tokens` | `None` (the OpenAI protocol does not report cache writes) |
+///
+/// A field the provider did not report stays `None` — `0` and
+/// "not reported" must remain distinguishable.
+///
+/// **How the values get filled in.** Deserialization goes through
+/// [`UsageWire`] (see the `from` attribute below): the wire shape is
+/// parsed there — every optional field carries `#[serde(default)]`, so
+/// a response without a cache breakdown still parses — and the
+/// conversion then computes the six normalized fields. A `Usage` that
+/// was never round-tripped through a provider response therefore
+/// keeps its `None`s instead of inventing zeros.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "UsageWire")]
+pub struct Usage {
+    /// Provider-reported prompt tokens. **OpenAI semantics: includes
+    /// the cached portion** — not the same as `input_tokens`.
+    pub prompt_tokens: u32,
+    /// Provider-reported completion tokens (the model's output).
+    pub completion_tokens: u32,
+    /// Provider-reported total. ⚠ The provider's total **excludes**
+    /// reasoning tokens, so it is *not* interchangeable with the
+    /// derived `prompt + output + reasoning`.
+    pub total_tokens: u32,
+    /// New-input tokens (prompt minus the cached portion).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_tokens: Option<u32>,
+    /// Output tokens (same as `completion_tokens`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u32>,
+    /// Reasoning tokens, when the provider reported them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u32>,
+    /// Tokens served from the provider's prompt cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u32>,
+    /// Tokens written to the provider's cache. The OpenAI protocol
+    /// does not report this — stays `None` rather than `0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u32>,
+}
+
+impl From<UsageWire> for Usage {
+    fn from(w: UsageWire) -> Self {
+        // The cached portion: prefer the explicit flat field, fall
+        // back to the provider's nested breakdown object.
+        let cached = w
+            .cache_read_tokens
+            .or_else(|| w.prompt_tokens_details.and_then(|d| d.cached_tokens));
+        let reasoning = w
+            .reasoning_tokens
+            .or_else(|| w.completion_tokens_details.and_then(|d| d.reasoning_tokens));
+        // OpenAI's `prompt_tokens` *includes* the cached portion, so
+        // the uncached input is the difference. When the provider
+        // reported no cache split at all, the whole prompt counts as
+        // new input.
+        let input = w
+            .input_tokens
+            .unwrap_or_else(|| w.prompt_tokens.saturating_sub(cached.unwrap_or(0)));
+
+        Self {
+            prompt_tokens: w.prompt_tokens,
+            completion_tokens: w.completion_tokens,
+            total_tokens: w.total_tokens,
+            input_tokens: Some(input),
+            output_tokens: w.output_tokens.or(Some(w.completion_tokens)),
+            reasoning_tokens: reasoning,
+            cache_read_tokens: cached,
+            cache_write_tokens: w.cache_write_tokens,
+        }
+    }
+}
+
+impl Usage {
+    /// Build a [`Usage`] from a provider's raw `usage` JSON object.
+    ///
+    /// Returns `None` when the object is not a complete usage report —
+    /// a partial object is dropped rather than recorded as zeros, so
+    /// "not reported" never masquerades as "reported as zero".
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        let wire: UsageWire = serde_json::from_value(value.clone()).ok()?;
+        Some(wire.into())
+    }
 }
 
 /// The assistant's message in a response choice.

@@ -8,8 +8,8 @@
 //!
 //! The MVP only needs `estimate(text) -> usize`. The `Encoding` enum
 //! exists so callers can pick a specific encoding when they know it
-//! (e.g. embedding-ada-002 must use cl100k_base to match its cost
-//! calculation).
+//! (e.g. embedding-ada-002 must use cl100k_base to match the provider's
+//! own token accounting).
 //!
 //! First call per encoding is ~200ms (loads the BPE table). Subsequent
 //! calls are O(n) on the input length and fast.

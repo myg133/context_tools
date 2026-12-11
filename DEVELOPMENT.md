@@ -23,17 +23,19 @@ End-to-end verified against a real OpenAI-compatible endpoint
 | Trace persistence (SQLite, `src/store.rs`) | ✅ | v0.3.0 — `~/.ct/runs.db`; list / get / delete |
 | Multi-turn REPL (`src/multi_turn.rs`) | ✅ | v0.5.0 — conversations + turns persisted |
 | Compare mode (A/B, `src/compare.rs`) | ✅ | v0.6.0 — parallel arms + diff summary |
-| `ct validate` / `ct trace` / `ct run` CLI | ✅ | env vars for LLM config |
+| Token usage analysis (`src/usage/`) | ✅ | v0.7.0 — normalized model + MCode adapter (read-only) + SQL aggregation |
+| `ct validate` / `ct trace` / `ct run` / `ct usage` CLI | ✅ | env vars for LLM config |
 | Tauri 2 + Svelte 5 UI (Compose + Trace tabs) | ✅ | Standalone .exe + .msi + NSIS |
 | Tauri ACL (dialog plugin permissions) | ✅ | `capabilities/default.json` |
-| 84 integration + unit tests | ✅ | All green |
+| 107 integration + unit tests | ✅ | All green |
 
-**Test counts** (run `cargo test` — 84 total):
-- Lib unit: 42
+**Test counts** (run `cargo test` — 107 total):
+- Lib unit: 45
 - `tests/assembler.rs`: 11
 - `tests/executor.rs`: 12
 - `tests/loop.rs`: 7
 - `tests/openai_compat.rs`: 12
+- `tests/usage.rs`: 20
 
 ## 2. Architecture
 
@@ -42,7 +44,7 @@ context_tools/                          ← repository root (library + ct CLI)
 ├── Cargo.toml                          ← library + ct bin
 ├── src/
 │   ├── lib.rs                          ← re-exports the public API
-│   ├── main.rs                         ← `ct` CLI (validate / trace / run)
+│   ├── main.rs                         ← `ct` CLI (validate / trace / run / usage)
 │   ├── types.rs                        ← Design / Slot / Strategy / ToolSpec
 │   ├── parser.rs                       ← YAML load + structural validation
 │   ├── trace.rs                        ← Trace / AssembledSlot / Step / StepDetails
@@ -62,6 +64,12 @@ context_tools/                          ← repository root (library + ct CLI)
 │   ├── tool_loop.rs                    ← ToolLoop<A, E> — model↔tools driver
 │   ├── store.rs                        ← SQLite persistence (runs / conversations / turns)
 │   ├── multi_turn.rs                   ← MultiTurnSession — REPL façade over Store + ToolLoop
+│   ├── usage/                          ← token usage (normalized model + adapters + SQL aggregation)
+│   │   ├── mod.rs                      ← UsageRecord / SessionRecord / UsageSource trait
+│   │   ├── metrics.rs                  ← token counters + cache hit ratio
+│   │   ├── mcode.rs                    ← MCode runtime SQLite adapter (read-only)
+│   │   ├── self_runs.rs                ← this tool's own runs adapter
+│   │   └── db.rs                       ← usage_records / imported_sessions + aggregations
 │   └── compare.rs                      ← run_compare — A/B side-by-side + diff summary
 ├── examples/
 │   ├── weather-agent.yaml              ← demo design

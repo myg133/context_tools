@@ -53,6 +53,19 @@
     rightElapsedMs: number;
     changedSlots: string[];
     finalSame: boolean | null;
+    // Token dimension — provider-reported counters per arm.
+    leftPromptTokens: number;
+    rightPromptTokens: number;
+    leftCompletionTokens: number;
+    rightCompletionTokens: number;
+    // Slot level token estimate + budget, per arm.
+    slotUsage: {
+      id: string;
+      leftTokens: number;
+      rightTokens: number;
+      leftBudget: number;
+      rightBudget: number;
+    }[];
   } | null>(null);
 
   $effect(() => {
@@ -154,8 +167,8 @@
     switch (evt.type) {
       case "assembled": {
         const trace: Trace = side === "left"
-          ? (leftTrace ?? newShell(evt.slots, evt.total_tokens, evt.llm_total_tokens, "L"))
-          : (rightTrace ?? newShell(evt.slots, evt.total_tokens, evt.llm_total_tokens, "R"));
+          ? (leftTrace ?? newShell(evt.slots, evt.total_tokens, evt.llm_total_tokens))
+          : (rightTrace ?? newShell(evt.slots, evt.total_tokens, evt.llm_total_tokens));
         if (side === "left") leftTrace = trace;
         else rightTrace = trace;
         break;
@@ -220,7 +233,6 @@
     slots: any[],
     totalTokens: number,
     llmTokens: number,
-    side: string,
   ): Trace {
     return {
       design: "",
@@ -258,6 +270,25 @@
     if (leftResp !== null && rightResp !== null) {
       finalSame = leftResp === rightResp;
     }
+    // Token dimension: the provider's counters per arm, plus the slot
+    // level token estimate / budget — that is where a budget change
+    // shows up.
+    const sumStepTokens = (t: Trace, key: "prompt_tokens" | "completion_tokens") =>
+      t.steps.reduce((acc, s) => acc + (s[key] ?? 0), 0);
+    const slotIds = [
+      ...new Set([...left.slots.map((s) => s.id), ...right.slots.map((s) => s.id)]),
+    ].sort();
+    const slotUsage = slotIds.map((id) => {
+      const l = left.slots.find((s) => s.id === id);
+      const r = right.slots.find((s) => s.id === id);
+      return {
+        id,
+        leftTokens: l?.token_estimate ?? 0,
+        rightTokens: r?.token_estimate ?? 0,
+        leftBudget: l?.budget ?? 0,
+        rightBudget: r?.budget ?? 0,
+      };
+    });
     return {
       leftTokens: left.total_tokens,
       rightTokens: right.total_tokens,
@@ -269,17 +300,21 @@
       rightElapsedMs,
       changedSlots,
       finalSame,
+      leftPromptTokens: sumStepTokens(left, "prompt_tokens"),
+      rightPromptTokens: sumStepTokens(right, "prompt_tokens"),
+      leftCompletionTokens: sumStepTokens(left, "completion_tokens"),
+      rightCompletionTokens: sumStepTokens(right, "completion_tokens"),
+      slotUsage,
     };
   }
 
   function extractFinalResponse(t: Trace): string | null {
     for (let i = t.steps.length - 1; i >= 0; i--) {
       const s = t.steps[i];
-      if (
-        s.kind === "model_synthesis" &&
-        s.details?.details_kind === "model_synthesis"
-      ) {
-        return s.details.content;
+      // The Rust side flattens `StepDetails` into the step, so the
+      // discriminator and the content sit at the top level.
+      if (s.kind === "model_synthesis" && s.details_kind === "model_synthesis") {
+        return s.content ?? null;
       }
     }
     return null;
@@ -452,6 +487,43 @@
           </div>
         </div>
       </div>
+
+      <!-- Token dimension: what the two arms spent their tokens on,
+           and how a budget change moved the numbers. -->
+      <div class="token-dim">
+        <div class="eyebrow slots-title">Token usage</div>
+        <div class="token-grid">
+          <div class="token-cell">
+            <div class="summary-key">prompt tokens</div>
+            <div class="summary-val mono">
+              {summary.leftPromptTokens} vs {summary.rightPromptTokens}
+            </div>
+          </div>
+          <div class="token-cell">
+            <div class="summary-key">completion tokens</div>
+            <div class="summary-val mono">
+              {summary.leftCompletionTokens} vs {summary.rightCompletionTokens}
+            </div>
+          </div>
+        </div>
+        {#if summary.slotUsage.length > 0}
+          <div class="slot-tokens">
+            {#each summary.slotUsage as slot (slot.id)}
+              {@const delta = slot.rightTokens - slot.leftTokens}
+              <div class="slot-token-row mono">
+                <span class="slot-token-id">{slot.id}</span>
+                <span>{slot.leftTokens} tok</span>
+                <span class="muted">→</span>
+                <span>{slot.rightTokens} tok</span>
+                <span class="muted">budget {slot.leftBudget} → {slot.rightBudget}</span>
+                <span class="delta" class:up={delta > 0} class:down={delta < 0}>
+                  {delta > 0 ? "+" : ""}{delta}
+                </span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
     </div>
   {/if}
 </div>
@@ -618,5 +690,47 @@
   .badge.muted {
     background: var(--line-soft);
     color: var(--muted);
+  }
+  .token-dim {
+    margin-top: 12px;
+    border-top: 1px solid var(--line-soft);
+    padding-top: 10px;
+  }
+  .token-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .token-cell {
+    background: #fbfaf5;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+  }
+  .slot-tokens {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .slot-token-row {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 11.5px;
+    color: var(--text-mid);
+  }
+  .slot-token-id {
+    min-width: 130px;
+    color: var(--text);
+  }
+  .delta {
+    color: var(--muted);
+  }
+  .delta.up {
+    color: #b97a1a;
+  }
+  .delta.down {
+    color: #2f9e6e;
   }
 </style>

@@ -4,6 +4,8 @@
 //! - `ct validate <file>` — load + structurally validate a design
 //! - `ct trace --design <file> --turn "..."` — assemble one turn, dump JSON trace (no LLM call)
 //! - `ct run --design <file> --turn "..."` — run a turn against a real (or mock) LLM + tools
+//! - `ct usage import|sessions|summary` — import external agent token
+//!   usage and query the normalized usage table (token metrics only)
 //!
 //! The trace JSON includes a `steps[]` array (when produced via `run`)
 //! recording each model call and tool execution.
@@ -18,7 +20,8 @@ use clap::{Parser, Subcommand};
 use context_tools::executor::{HttpExecutor, MockExecutor, ToolExecutor};
 use context_tools::llm::{LlmAdapter, OpenAiAdapter};
 use context_tools::tool_loop::ToolLoop;
-use context_tools::{load_design, SlotKind};
+use context_tools::usage::{MCodeRuntimeDb, UsageSource};
+use context_tools::{load_design, SlotKind, Store};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -96,6 +99,54 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+
+    /// Import external agent token usage and query the normalized
+    /// usage table. Token metrics only.
+    Usage {
+        #[command(subcommand)]
+        command: UsageCommand,
+    },
+}
+
+/// Sub-commands of `ct usage`.
+#[derive(Subcommand, Debug)]
+enum UsageCommand {
+    /// Import token usage from an external agent runtime.
+    ///
+    /// The source is opened **read-only**; nothing is written to it.
+    /// Importing the same source twice does not duplicate rows.
+    Import {
+        /// Source database. Defaults to MCode's runtime database
+        /// (~/.minimax/v2/sqlite/runtime-state.sqlite).
+        #[arg(long)]
+        source: Option<PathBuf>,
+        /// Usage database. Defaults to ~/.ct/runs.db.
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+
+    /// Show the token usage of every session.
+    Sessions {
+        /// Usage database. Defaults to ~/.ct/runs.db.
+        #[arg(long)]
+        db: Option<PathBuf>,
+        /// Only show the first N sessions.
+        #[arg(long)]
+        limit: Option<u32>,
+        /// Emit JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Show the global token totals.
+    Summary {
+        /// Usage database. Defaults to ~/.ct/runs.db.
+        #[arg(long)]
+        db: Option<PathBuf>,
+        /// Emit JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[tokio::main]
@@ -149,7 +200,117 @@ async fn main() -> Result<()> {
             )
             .await
         }
+        Command::Usage { command } => cmd_usage(command),
     }
+}
+
+/// Dispatch the `ct usage` sub-commands.
+fn cmd_usage(command: UsageCommand) -> Result<()> {
+    match command {
+        UsageCommand::Import { source, db } => cmd_usage_import(source.as_ref(), db.as_ref()),
+        UsageCommand::Sessions { db, limit, json } => {
+            cmd_usage_sessions(db.as_ref(), limit, json)
+        }
+        UsageCommand::Summary { db, json } => cmd_usage_summary(db.as_ref(), json),
+    }
+}
+
+/// Resolve the usage database path (default: ~/.ct/runs.db).
+fn usage_db_path(db: Option<&PathBuf>) -> PathBuf {
+    db.cloned()
+        .unwrap_or_else(context_tools::store::default_db_path)
+}
+
+/// Format a cache hit ratio. An unknown ratio (empty prompt) shows as
+/// an em dash, never as 0%.
+fn format_ratio(ratio: Option<f64>) -> String {
+    match ratio {
+        Some(r) => format!("{:.1}%", r * 100.0),
+        None => "—".to_string(),
+    }
+}
+
+/// `ct usage import` — import an external runtime's token usage.
+fn cmd_usage_import(source: Option<&PathBuf>, db: Option<&PathBuf>) -> Result<()> {
+    let source_path = source
+        .cloned()
+        .unwrap_or_else(MCodeRuntimeDb::default_path);
+    let db_path = usage_db_path(db);
+
+    let adapter = MCodeRuntimeDb::new(source_path.clone());
+    let source_rows = adapter.source_row_count()?;
+    let records = adapter.scan()?;
+    let sessions = adapter.sessions()?;
+
+    let store = Store::open(&db_path).context("opening usage database")?;
+    let stats = store.save_usage_records(&records)?;
+    let session_rows = store.save_usage_sessions(&sessions)?;
+
+    println!("→ imported from {}", source_path.display());
+    println!("  source rows      : {}", source_rows);
+    println!("  scanned records  : {}", stats.scanned);
+    println!("  inserted records : {}", stats.inserted);
+    println!("  already present  : {}", stats.skipped);
+    println!("  session rows     : {}", session_rows);
+    println!("  usage db         : {}", db_path.display());
+    Ok(())
+}
+
+/// `ct usage sessions` — per-session token usage.
+fn cmd_usage_sessions(db: Option<&PathBuf>, limit: Option<u32>, json: bool) -> Result<()> {
+    let db_path = usage_db_path(db);
+    let store = Store::open(&db_path).context("opening usage database")?;
+    let sessions = store.usage_sessions(limit)?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&sessions)?);
+        return Ok(());
+    }
+
+    println!(
+        "{:<26} {:<14} {:>6} {:>14} {:>14} {:>9}",
+        "session", "source", "calls", "prompt tok", "total tok", "cache hit"
+    );
+    println!("{}", "-".repeat(88));
+    for s in &sessions {
+        let id: String = s.session_id.chars().take(26).collect();
+        println!(
+            "{:<26} {:<14} {:>6} {:>14} {:>14} {:>9}",
+            id,
+            s.source,
+            s.llm_calls,
+            s.prompt_tokens,
+            s.total_tokens,
+            format_ratio(s.cache_hit_ratio)
+        );
+    }
+    println!();
+    println!("  {} session(s)", sessions.len());
+    Ok(())
+}
+
+/// `ct usage summary` — global token totals.
+fn cmd_usage_summary(db: Option<&PathBuf>, json: bool) -> Result<()> {
+    let db_path = usage_db_path(db);
+    let store = Store::open(&db_path).context("opening usage database")?;
+    let totals = store.usage_totals()?;
+
+    if json {
+        println!("{}", serde_json::to_string_pretty(&totals)?);
+        return Ok(());
+    }
+
+    println!("token totals");
+    println!("  llm calls         : {}", totals.llm_calls);
+    println!("  input tokens      : {}", totals.input_tokens);
+    println!("  output tokens     : {}", totals.output_tokens);
+    println!("  reasoning tokens  : {}", totals.reasoning_tokens);
+    println!("  cache read tokens : {}", totals.cache_read_tokens);
+    println!("  cache write tokens: {}", totals.cache_write_tokens);
+    println!("  prompt tokens     : {}", totals.prompt_tokens);
+    println!("  total tokens      : {}", totals.total_tokens);
+    println!("  cache hit ratio   : {}", format_ratio(totals.cache_hit_ratio));
+    Ok(())
 }
 
 fn cmd_validate(file: &PathBuf) -> Result<()> {

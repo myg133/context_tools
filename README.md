@@ -28,8 +28,9 @@ What's working:
 - ✅ **Multi-turn driver (REPL)** — `MultiTurnSession` over SQLite: conversations + turns persisted, prior turns rehydrated into the tool loop
 - ✅ **Trace persistence (SQLite)** — runs stored under `~/.ct/runs.db`; list / get / delete, and replay from a stored trace
 - ✅ **Compare mode (A/B)** — two variants run side-by-side in parallel, with a changed-slot / token / step diff summary
+- ✅ **Token usage analysis** — one normalized model (input / output / reasoning / cache read / cache write + cache hit ratio) for this tool's own runs **and** imported external agent logs; SQL aggregation, `ct usage` CLI, and a Usage view with hand-written SVG charts. **Token metrics only** — no monetary value is read, stored or shown
 - ✅ **API key safety** — never logged, never echoed in errors, only sent as `Authorization: Bearer …` over HTTPS
-- ✅ **84 tests** — lib unit (42) + assembler (11) + executor (12) + loop (7) + openai_compat (12)
+- ✅ **107 tests** — lib unit (45) + assembler (11) + executor (12) + loop (7) + openai_compat (12) + usage (20)
 
 All five planned features are done: tiktoken tokenization, SSE streaming, multi-turn REPL, SQLite persistence, and A/B compare.
 
@@ -56,6 +57,13 @@ cargo run -- trace \
   --turn "上海今天天气怎么样？" \
   --history '[{"user":"hi","assistant":"hello"}]' \
   --tools '{"weather-api":"{\"temp\":25}"}'
+
+# Import external agent token usage (the source is opened read-only)
+cargo run -- usage import
+
+# Query the token usage — token metrics only
+cargo run -- usage sessions --limit 20
+cargo run -- usage summary
 ```
 
 Sample trace output: [`examples/expected-trace.json`](./examples/expected-trace.json).

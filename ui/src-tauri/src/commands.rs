@@ -19,6 +19,7 @@ use context_tools::executor::{HttpExecutor, MockExecutor, ToolExecutor};
 use context_tools::llm::{LlmAdapter, OpenAiAdapter};
 use context_tools::tool_loop::ToolLoop;
 use context_tools::trace::Turn;
+use context_tools::usage::UsageSource;
 use context_tools::Design;
 
 /// One saved turn from the frontend, mirroring the Rust Turn type
@@ -545,6 +546,85 @@ pub async fn rename_conversation(id: i64, title: String) -> Result<bool, String>
     store
         .rename_conversation(id, &title)
         .map_err(|e| format!("rename_conversation: {}", e))
+}
+
+// =============================================================================
+// Token usage commands.
+//
+// Token metrics only — no monetary value is read, stored or shown.
+// =============================================================================
+
+/// Global token totals across every source (this tool's own runs and
+/// imported external agent logs).
+#[command]
+pub async fn usage_totals() -> Result<context_tools::usage::TokenTotals, String> {
+    let store = context_tools::store::Store::open_default()
+        .map_err(|e| format!("opening store: {}", e))?;
+    store.usage_totals().map_err(|e| format!("usage_totals: {}", e))
+}
+
+/// Per-session token usage, aggregated in SQL.
+#[command]
+pub async fn usage_sessions(
+    limit: Option<u32>,
+) -> Result<Vec<context_tools::usage::SessionUsage>, String> {
+    let store = context_tools::store::Store::open_default()
+        .map_err(|e| format!("opening store: {}", e))?;
+    store
+        .usage_sessions(limit)
+        .map_err(|e| format!("usage_sessions: {}", e))
+}
+
+/// Token usage broken down by day, model or agent.
+///
+/// `dimension` is one of `day`, `model`, `agent`.
+#[command]
+pub async fn usage_by_dimension(
+    dimension: String,
+) -> Result<Vec<context_tools::usage::DimensionUsage>, String> {
+    let dim = match dimension.as_str() {
+        "day" => context_tools::usage::UsageDimension::Day,
+        "model" => context_tools::usage::UsageDimension::Model,
+        "agent" => context_tools::usage::UsageDimension::Agent,
+        other => return Err(format!("unknown usage dimension: {other}")),
+    };
+    let store = context_tools::store::Store::open_default()
+        .map_err(|e| format!("opening store: {}", e))?;
+    store
+        .usage_by_dimension(dim)
+        .map_err(|e| format!("usage_by_dimension: {}", e))
+}
+
+/// Import token usage from an external agent runtime.
+///
+/// The source is opened **read-only**; nothing is written to it. The
+/// import is idempotent — importing the same source twice does not
+/// duplicate rows.
+#[command]
+pub async fn usage_import(
+    source: Option<String>,
+) -> Result<context_tools::usage::ImportStats, String> {
+    let path = match source {
+        Some(p) if !p.trim().is_empty() => std::path::PathBuf::from(p),
+        _ => context_tools::usage::MCodeRuntimeDb::default_path(),
+    };
+    let adapter = context_tools::usage::MCodeRuntimeDb::new(path);
+    let records = adapter
+        .scan()
+        .map_err(|e| format!("scanning source: {}", e))?;
+    let sessions = adapter
+        .sessions()
+        .map_err(|e| format!("scanning source sessions: {}", e))?;
+
+    let store = context_tools::store::Store::open_default()
+        .map_err(|e| format!("opening store: {}", e))?;
+    let mut stats = store
+        .save_usage_records(&records)
+        .map_err(|e| format!("saving usage records: {}", e))?;
+    stats.sessions = store
+        .save_usage_sessions(&sessions)
+        .map_err(|e| format!("saving session records: {}", e))?;
+    Ok(stats)
 }
 
 // =============================================================================

@@ -64,6 +64,32 @@ pub struct CompareArm {
     pub elapsed_ms: u64,
 }
 
+/// Per-slot context token usage of the two arms.
+///
+/// The context window is assembled slot by slot, so "which slot ate
+/// the budget" is answered by the slot's `token_estimate` against its
+/// `budget`. Changing a budget and re-running shows up here as a
+/// difference between the two arms.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SlotTokenUsage {
+    pub id: String,
+    /// Token estimate of the slot in the left arm.
+    pub left_tokens: usize,
+    /// Token estimate of the slot in the right arm.
+    pub right_tokens: usize,
+    /// Slot budget in the left arm.
+    pub left_budget: usize,
+    /// Slot budget in the right arm.
+    pub right_budget: usize,
+}
+
+impl SlotTokenUsage {
+    /// How many tokens the right arm saved (negative = it grew).
+    pub fn token_delta(&self) -> i64 {
+        self.right_tokens as i64 - self.left_tokens as i64
+    }
+}
+
 /// Lightweight summary shown above the side-by-side trace view.
 /// Useful for "did this change actually matter?" at a glance.
 #[derive(Debug, Clone, Serialize)]
@@ -81,6 +107,14 @@ pub struct DiffSummary {
     pub step_count: (usize, usize),
     /// Did the LLM make tool calls on each side?
     pub had_tool_calls: (bool, bool),
+    /// (left, right) — provider-reported prompt tokens summed over the
+    /// steps of each arm.
+    pub prompt_tokens: (u64, u64),
+    /// (left, right) — provider-reported completion tokens summed over
+    /// the steps of each arm.
+    pub completion_tokens: (u64, u64),
+    /// Per-slot context token estimates and budgets, for both arms.
+    pub slot_usage: Vec<SlotTokenUsage>,
 }
 
 impl DiffSummary {
@@ -125,6 +159,9 @@ impl DiffSummary {
             !left_tool_calls(left).is_empty(),
             !left_tool_calls(right).is_empty(),
         );
+        let prompt_tokens = (sum_prompt_tokens(left), sum_prompt_tokens(right));
+        let completion_tokens = (sum_completion_tokens(left), sum_completion_tokens(right));
+        let slot_usage = slot_token_usage(left, right);
 
         Self {
             changed_slots,
@@ -133,8 +170,63 @@ impl DiffSummary {
             llm_total_tokens,
             step_count,
             had_tool_calls,
+            prompt_tokens,
+            completion_tokens,
+            slot_usage,
         }
     }
+}
+
+/// Sum the provider-reported prompt tokens over a trace's steps.
+fn sum_prompt_tokens(t: &Trace) -> u64 {
+    t.steps
+        .iter()
+        .filter_map(|s| s.prompt_tokens)
+        .map(|v| v as u64)
+        .sum()
+}
+
+/// Sum the provider-reported completion tokens over a trace's steps.
+fn sum_completion_tokens(t: &Trace) -> u64 {
+    t.steps
+        .iter()
+        .filter_map(|s| s.completion_tokens)
+        .map(|v| v as u64)
+        .sum()
+}
+
+/// Look up a slot by id.
+fn find_slot<'a>(
+    t: &'a Trace,
+    id: &str,
+) -> Option<&'a crate::trace::AssembledSlot> {
+    t.slots.iter().find(|s| s.id == id)
+}
+
+/// Per-slot token estimate + budget for both arms, sorted by slot id.
+fn slot_token_usage(left: &Trace, right: &Trace) -> Vec<SlotTokenUsage> {    let mut ids: Vec<&str> = left
+        .slots
+        .iter()
+        .map(|s| s.id.as_str())
+        .chain(right.slots.iter().map(|s| s.id.as_str()))
+        .collect();
+    ids.sort();
+    ids.dedup();
+
+    let find = find_slot;
+    ids.into_iter()
+        .map(|id| {
+            let l = find(left, id);
+            let r = find(right, id);
+            SlotTokenUsage {
+                id: id.to_string(),
+                left_tokens: l.map(|s| s.token_estimate).unwrap_or(0),
+                right_tokens: r.map(|s| s.token_estimate).unwrap_or(0),
+                left_budget: l.map(|s| s.budget).unwrap_or(0),
+                right_budget: r.map(|s| s.budget).unwrap_or(0),
+            }
+        })
+        .collect()
 }
 
 fn final_response(t: &Trace) -> Option<String> {
@@ -374,6 +466,10 @@ mod tests {
             prompt_tokens: None,
             completion_tokens: None,
             total_tokens: None,
+            input_tokens: None,
+            reasoning_tokens: None,
+            cache_read_tokens: None,
+            cache_write_tokens: None,
             details: Some(crate::trace::StepDetails::ModelDecision {
                 messages_count: 0,
                 tool_calls_count: 1,

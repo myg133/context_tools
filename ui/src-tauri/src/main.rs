@@ -23,6 +23,10 @@ fn main() {
             commands::get_conversation_turns,
             commands::send_message_stream,
             commands::run_compare_stream,
+            commands::usage_totals,
+            commands::usage_sessions,
+            commands::usage_by_dimension,
+            commands::usage_import,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
