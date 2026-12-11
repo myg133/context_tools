@@ -1,8 +1,8 @@
 # 状态：REQ-001
 
-- **状态**: 已验证
+- **状态**: 已完成
 - **更新者**: ba-mavis-20261211112500-c7f3
-- **更新时间**: 2026-12-11 13:18
+- **更新时间**: 2026-12-11 13:19
 
 ## 状态历史
 
@@ -16,12 +16,9 @@
 | 2026-12-11 12:40 | 待验证 | 待验证 | ba-mavis-20261211112500-c7f3 | QA 交付 21 条测试用例（`4758a91`）并报出 8 个盲区。BA 复核确认 B-1（`summary` 策略 note 描述与实际行为不符，实跑坐实）、B-2（7 条 SSE 单测无法证明"行为未变"）属实，且 B-4 暴露了 BA 自撰验收命令的假通过与误计数。BA 修订 `acceptance.md`（新增 AC-006、修正 AC-001/003/004/005）与 `demand.md`（`f5bc75b`），并派回 Dev 第三轮（`81dfac7`）。BA 复核第三轮通过：告警 0、84 测试全绿、sse.rs 生产代码零改动。 |
 | 2026-12-11 13:10 | 已退回 | 进行中 | ba-mavis-20261211112500-c7f3 | Dev 第四轮修正文案（`b49a52a`，仅改 `README.md` / `DEVELOPMENT.md` / `examples/weather-agent.yaml`，`git diff --name-only -- src tests ui` 为空）。BA 复核：F-01 label 命中 README 2 处 / DEVELOPMENT 3 处；F-02 陈旧断言 0 命中；F-03 订正为 "9 SSE unit tests"；84 测试全绿；实跑 trace 确认 persona（文本槽、预算内）无 label 无 note、conversation（history 槽、预算内）有 `keeping all turns` 无 label —— 与新文案一致 |
 | 2026-12-11 13:16 | 待验证 | 已验证 | ba-mavis-20261211112500-c7f3 | QA 聚焦复验（`ab4d72b`）结论 **可提交 PR**：F-01/F-02/F-03 三条原发现全部闭环，Dev 自查的第 4 处（`store.rs` 单测名订正）经 QA 独立核对属实（函数名存在、实际 `#[test]` 计数 = 7 与文档一致、旧名确不存在）；回归门禁全绿（0 告警 / 84 测试 / 无范围蔓延 / 仓库零污染）。新发现仅 1 条低severity 非阻塞观察（N-01：「history-level note is unconditional」的作用域仅对 `summary` stub 成立，`rolling` 仅在实际丢弃旧轮次时才产生 note——该句紧邻只含 stub 行的表格，stub 语境下正确，BA 接受不阻塞）。已创建 PR #1 |
+| 2026-12-11 13:19 | 已验证 | 已完成 | ba-mavis-20261211112500-c7f3 | PR #1 合并入 `develop`（merge commit `090409c`，base `develop` ← head `feature/REQ-001`，https://github.com/myg133/context_tools/pull/1）。BA 合并后在 `code/`（`develop@090409c`）复跑门禁：编译告警 0、`cargo test` 84/84 全绿（lib 42 + assembler 11 + executor 12 + loop 7 + openai_compat 12），与 QA 复验结论一致。生命周期回收完成：`feature-REQ-001` worktree 移除、本地分支 `feature/REQ-001` 删除、远端同名分支删除、aw 认领释放（见 `BA/dispatch/cleanup-log.md`） |
 
-## 退回原因
-
-（仅 `已退回` 时填写）
-
-## 退回原因
+## 退回原因（历史留档）
 
 QA Pre-merge 审核（`1be4782`）判定"需修改后重新验证"，三条发现均已由 BA 独立复核确认属实：
 
@@ -37,9 +34,10 @@ F-04（`feature-meta/manifest.json` 不对应任何 AC）经 QA 判定为 agent-
 
 ## 阻塞项
 
-无。待 Dev 完成三条文案修正后，BA 推进状态为「进行中」，再派 QA 做一次聚焦复验（只核 F-01/F-02/F-03 + 回归），通过即推进「已验证」。
+无。三条文案修正已于 2026-12-11 13:16 经 QA 聚焦复验闭环，13:19 合并 PR #1 入 `develop` 并完成生命周期回收。
 
 ## 备注
 
 - 状态流转由 BA 独占写入；Dev / QA 不直接改 `status.md`。
 - Dev 完成后由 BA 推进到「待验证」，再派 QA 做 Pre-merge 审核；QA 通过后 BA 更新为「已验证」并决定是否开 PR。
+- 遗留观察项（不阻塞，已接受）：N-01 —— 「history-level note is unconditional」的作用域仅对 `summary` stub 成立，`rolling` 仅在实际丢弃旧轮次时才产生 note；该句紧邻只含 stub 行的表格，stub 语境下正确。

@@ -8,5 +8,6 @@
 | _（示例）2026-10-21 | REQ-001 | merged-cleanup | worktree + branch removed | dev-c3d4 |
 | 2026-12-11 | repo-root | workspace-migrate | 单 main 裸仓库 → workspace 根容器；建 develop/demand/deploy + code/BA/Deploy worktree；main 未改动（仍指 v0.6.0 代码提交） | ba-mavis-20261211112500-c7f3 |
 | 2026-12-11 | workspace-audit | clean | `git ls-files` 恰好 2 个文件（.gitignore + README.md）；worktree 全部平铺在仓库根下一层；无嵌套/中间层 | ba-mavis-20261211112500-c7f3 |
+| 2026-12-11 | REQ-001 | merged-cleanup | PR #1 合并入 `develop`（merge commit `090409c`）后回收：worktree `feature-REQ-001` 移除（`aw claim release --remove-worktree`）、本地分支 `feature/REQ-001` 删除（was `ab4d72b`）、远端同名分支删除、aw 认领释放（claim list 已空）；worktree 剩 root/BA/code/Deploy 四项 | ba-mavis-20261211112500-c7f3 |
 
 类型：`workspace-audit` / `merged-cleanup` / `cancelled` / `forced` / `violation-fixed`。
