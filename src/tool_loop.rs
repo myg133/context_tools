@@ -424,7 +424,6 @@ impl<A: LlmAdapter, E: ToolExecutor> ToolLoop<A, E> {
                 step: synthesis_step.clone(),
             });
             steps.push(synthesis_step);
-            streaming_step = None;
             break;
         }
 

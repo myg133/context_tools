@@ -29,7 +29,6 @@
 use std::time::Instant;
 
 use anyhow::Result;
-use futures::StreamExt;
 use serde::Serialize;
 use tokio::sync::mpsc;
 

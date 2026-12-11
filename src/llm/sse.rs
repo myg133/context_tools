@@ -89,56 +89,43 @@ where
     let mut body = Box::pin(body);
     let s = stream! {
         let mut buf = String::new();
-        let mut done = false;
-        while !done {
-            loop {
-                // 1. Try to grab a complete line out of the buffer.
-                if let Some(idx) = buf.find('\n') {
-                    let raw: String = buf.drain(..=idx).collect();
-                    let line = raw.trim_end_matches('\n').trim_end_matches('\r');
-                    if let Some(delta_result) = parse_data_line(line) {
-                        if let Ok(StreamDelta::Done) = &delta_result {
-                            done = true;
-                        }
-                        yield delta_result;
-                    }
-                    // Empty / comment / unknown field — keep scanning.
+        loop {
+            // 1. Try to grab a complete line out of the buffer.
+            if let Some(idx) = buf.find('\n') {
+                let raw: String = buf.drain(..=idx).collect();
+                let line = raw.trim_end_matches('\n').trim_end_matches('\r');
+                if let Some(delta_result) = parse_data_line(line) {
+                    // `parse_data_line` maps the `data: [DONE]` sentinel
+                    // to `StreamDelta::Done`; we forward it verbatim.
+                    // Parsing stops when the body stream ends or errors.
+                    yield delta_result;
+                }
+                // Empty / comment / unknown field — keep scanning.
+                continue;
+            }
+
+            // 2. Need more bytes.
+            match body.as_mut().next().await {
+                Some(Ok(bytes)) => {
+                    // From_utf8_lossy: an SSE stream is supposed to be
+                    // UTF-8 but real providers occasionally slip a
+                    // stray byte in. Show something rather than crash.
+                    buf.push_str(&String::from_utf8_lossy(&bytes));
                     continue;
                 }
-
-                // 2. Need more bytes.
-                match body.as_mut().next().await {
-                    Some(Ok(bytes)) => {
-                        // From_utf8_lossy: an SSE stream is supposed to be
-                        // UTF-8 but real providers occasionally slip a
-                        // stray byte in. Show something rather than crash.
-                        buf.push_str(&String::from_utf8_lossy(&bytes));
-                        continue;
-                    }
-                    Some(Err(e)) => {
-                        done = true;
-                        yield Err(e.into());
+                Some(Err(e)) => {
+                    yield Err(e.into());
+                    break;
+                }
+                None => {
+                    // Stream closed. Flush any final line.
+                    if buf.is_empty() {
                         break;
                     }
-                    None => {
-                        // Stream closed. Flush any final line.
-                        if buf.is_empty() {
-                            done = true;
-                            break;
-                        }
-                        let rest = std::mem::take(&mut buf);
-                        match parse_data_line(&rest) {
-                            Some(d) => {
-                                if let Ok(StreamDelta::Done) = &d {
-                                    done = true;
-                                }
-                                yield d;
-                            }
-                            None => {
-                                done = true;
-                                break;
-                            }
-                        }
+                    let rest = std::mem::take(&mut buf);
+                    match parse_data_line(&rest) {
+                        Some(d) => yield d,
+                        None => break,
                     }
                 }
             }

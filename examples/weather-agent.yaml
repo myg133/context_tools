@@ -14,6 +14,9 @@ slots:
 - id: persona
   type: skills
   budget: 1500
+  # STUB STRATEGY: `priority` only truncates the slot content to its
+  # budget — dropping by slot priority is not implemented yet.
+  # See src/assembler.rs ("priority strategy stub: truncated to budget").
   strategy:
     kind: priority
   position: after
@@ -51,6 +54,9 @@ slots:
 - id: conversation
   type: history
   budget: 2000
+  # STUB STRATEGY: `summary` only truncates the slot content to its
+  # budget — LLM-summarizing older turns is not implemented yet.
+  # See src/assembler.rs ("summary strategy stub: truncated to budget").
   strategy:
     kind: summary
   position: dynamic
