@@ -6,5 +6,7 @@
 |------|------|------|------|--------|
 | _（示例）2026-10-21 | workspace-audit | clean | 无违规 | ba-a1b2 |
 | _（示例）2026-10-21 | REQ-001 | merged-cleanup | worktree + branch removed | dev-c3d4 |
+| 2026-12-11 | repo-root | workspace-migrate | 单 main 裸仓库 → workspace 根容器；建 develop/demand/deploy + code/BA/Deploy worktree；main 未改动（仍指 v0.6.0 代码提交） | ba-mavis-20261211112500-c7f3 |
+| 2026-12-11 | workspace-audit | clean | `git ls-files` 恰好 2 个文件（.gitignore + README.md）；worktree 全部平铺在仓库根下一层；无嵌套/中间层 | ba-mavis-20261211112500-c7f3 |
 
 类型：`workspace-audit` / `merged-cleanup` / `cancelled` / `forced` / `violation-fixed`。

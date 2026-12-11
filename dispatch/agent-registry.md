@@ -9,6 +9,7 @@
 | session_id | host | role | status | started_at | last_seen |
 |------------|------|------|--------|------------|-----------|
 | _（示例）ba-mbp-20261021143022-a1b2 | macbook | ba | online | 2026-10-21 14:30 | 2026-10-21 14:35 |
+| ba-mavis-20261211112500-c7f3 | MICHAEL-WORKSTA | ba | online | 2026-12-11 11:25 | 2026-12-11 11:25 |
 
 状态取值：`online` / `stale` / `offline` / `archived`。
 
