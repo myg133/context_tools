@@ -12,13 +12,13 @@
 
 ### AC-002: 版本号单一化
 - **前置条件**: 位于 `code/`
-- **测试步骤**: 1. 读 `Cargo.toml` 的 `version` 2. 读 `ui/package.json` 的 `version` 3. 读 README/DEVELOPMENT 中的版本表述
-- **预期结果**: 全部为 `0.6.0`
+- **测试步骤**: 1. 读根 `Cargo.toml` 的 `version` 2. 读 `ui/package.json` 的 `version` 3. 读 `ui/src-tauri/Cargo.toml` 的 `version` 4. 读 `ui/src-tauri/tauri.conf.json` 的 `"version"` 5. 读 README/DEVELOPMENT 中的版本表述
+- **预期结果**: 全部为 `0.6.0`；Tauri 打包产物名随之变为 `Context Tools_0.6.0_x64_*`（`tauri.conf.json` 是 Tauri v2 取版本的实际来源，优先于 crate 版本）
 - **类型**: 功能
 - **风险**: 低
 - **验证层级**: 快速门禁
-- **自动化**: 必须（grep 三处版本号）
-- **最便宜的验证**: `grep -rn '"0\.\|version' Cargo.toml ui/package.json`
+- **自动化**: 必须（grep 四处版本号）
+- **最便宜的验证**: `grep -n 'version' Cargo.toml ui/package.json ui/src-tauri/Cargo.toml ui/src-tauri/tauri.conf.json` 命中处均为 `0.6.0`（依赖行除外）
 
 ### AC-003: 路径引用有效
 - **前置条件**: 位于 `code/`

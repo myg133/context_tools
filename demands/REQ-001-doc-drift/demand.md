@@ -19,7 +19,7 @@ v0.6.0 的功能实现是完整的（实测 82 个测试全绿、`ct validate` �
 ## 功能要求
 
 1. README 的状态表与"What's next"与实现对齐（5 项已完成项改为 ✅，测试数改为实测 82 并标注口径）。
-2. 版本号单一化：`Cargo.toml`、`ui/package.json` 与文档统一到 `0.6.0`。
+2. 版本号单一化：`Cargo.toml`、`ui/package.json`、`ui/src-tauri/Cargo.toml`、`ui/src-tauri/tauri.conf.json` 与文档统一到 `0.6.0`（Tauri 打包产物版本取自 `tauri.conf.json`，必须一并改，否则安装包仍叫 0.1.0）。
 3. `DEVELOPMENT.md` 中的失效路径全部替换为当前真实路径；删除指向已不存在的用户 profile 文件的引用。
 4. 策略描述改为"2 真实（fixed / rolling）+ 2 stub（priority / summary）"，并在示例设计上标注 stub 语义。
 5. 清零 4 条编译告警（不改变运行时行为）。
