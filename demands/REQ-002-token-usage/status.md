@@ -119,3 +119,26 @@ QA 的工作方式值得记录：它**不采信 Dev 自报**，自己搭了一�
   但**质量/收益度量（Compare 的语义质量分）不在本需求内**，需另行排期。
 - 本次评审**未修改任何代码**，只补全需求侧文档并重新实测事实；所有订正集中在
   `demand.md` / `acceptance.md` / `design-summary.md` / 本文件。
+
+## 视觉验收记录（2026-12-11 18:5x，合并后补做）
+
+AC-011 / AC-012 原标注为「人工验收」，交付时**从未执行**（两轮 QA 报告都列在「未能验证项」里）。
+合并后由 BA 补做，方式：`npm run tauri dev` 启动真实桌面端 → 截图核对 → 与 SQL 独立直查交叉验证。
+
+**截图存档**：`screenshots/01-empty-state.png` / `02-sessions-real-data.png` / `03-model-dimension.png`
+
+| 验证点 | 结果 |
+|---|---|
+| 应用启动、`Usage` 标签接入导航 | ✅ 五个标签 Compose / Chat / Trace / Compare / **Usage** |
+| **空态（F-01 的 UI 面）** | ✅ 全零 + `CACHE HIT —`（非 0%）+ `No usage recorded yet — run a turn, or import an external agent log.`。**若 F-01 未修，此处应整屏报错不渲染** |
+| 四维度切换 Sessions / Day / Model / Agent | ✅ 切换正常，`BY SESSIONS` 50 buckets / `BY MODEL` 6 buckets |
+| 导入按钮（前后端 `invoke` 契约） | ✅ `Import agent usage` → `imported 12759, already present 0` |
+| 六类分档堆叠 + 独立缓存命中条 | ✅ 顶部 7 张卡（input / cache read / cache write / output / reasoning / prompt / total）+ 独立 `CACHE HIT` 卡；每行五段堆叠 + 行内 `cache hit` |
+| **数据正确性交叉验证** | ✅ UI 显示 `mvs_42fbc536…` 3337 calls / 1,327,698,202 total / 98.3%，与 SQL 只读直查**完全一致**；UI `(unknown)` 968 calls == `model IS NULL` 968 行 |
+| 界面无金额字样 | ✅ 全屏未见任何价格/成本/金额 |
+
+**从真实数据读出的结论**（这正说明功能有用）：最烧 token 的会话是「初始化/agent-workspace 空项目」，
+**3337 次 LLM 调用、13.3 亿 token、cache hit 98.3%** —— 消耗主体是重复前缀而非新输入，
+与 `design-summary.md` §7 的推论一致。模型维度上 `MiniMax-M3.1-Flash` 占 9,656 次调用（绝大多数）。
+
+**仍未验证**：AC-012 的 Compare 视图 token 维度（需跑一次 A/B 才有数据）、Day / Agent 两个维度的渲染（只验了 Sessions 与 Model）、窄窗口下的响应式布局。
