@@ -90,6 +90,7 @@ const DRIVER = `
   console.error = function () { errors.push(Array.prototype.join.call(arguments, " ")); return origError.apply(console, arguments); };
 
   const mode = new URLSearchParams(location.search).get("mode") || "header-add";
+  let loadCalls = 0;
   const EMPTY_VIEW = {
     path: "C:\\\\harness\\\\.ct\\\\config.toml", exists: false, default_provider: null, providers: []
   };
@@ -135,7 +136,15 @@ const DRIVER = `
     invoke: function (cmd, args) {
       window.__calls.push({ cmd: cmd, args: args || null });
       if (cmd === "load_provider_config") {
-        return Promise.resolve(JSON.parse(JSON.stringify(mode === "existing-save" ? EXISTING_VIEW : EMPTY_VIEW)));
+        loadCalls += 1;
+        // "refresh" simulates a file edited by hand: the new content is
+        // only served once the driver has asked for a reload, so the
+        // scenario cannot pass by accident on the initial load.
+        const base =
+          mode === "existing-save" || (mode === "refresh" && window.__reloadRequested)
+            ? EXISTING_VIEW
+            : EMPTY_VIEW;
+        return Promise.resolve(JSON.parse(JSON.stringify(base)));
       }
       if (cmd === "save_provider_config") {
         return Promise.resolve(viewOf(args && args.request));
@@ -164,6 +173,22 @@ const DRIVER = `
     const addButtons = byText("新增 provider");
     out.checks.addButtonCount = addButtons.length;
     out.checks.addButtonsEnabled = addButtons.every((b) => !b.disabled);
+
+    if (mode === "refresh") {
+      // "重新读取" must re-seed the drafts from the freshly read file.
+      out.checks.itemsBeforeReload = all(".list .item").length;
+      const reload = byText("重新读取")[0];
+      out.checks.reloadButtonFound = !!reload;
+      if (reload) {
+        window.__reloadRequested = true;
+        reload.click();
+        for (let i = 0; i < 60 && all(".list .item").length === 0; i++) await sleep(25);
+      }
+      out.checks.itemsAfterReload = all(".list .item").length;
+      out.checks.loadCalls = loadCalls;
+      out.checks.emptyAfterAdd = all(".empty").length;
+      return out;
+    }
 
     if (mode === "empty-state-add") {
       // The button inside the empty-state block is the last one.
@@ -368,7 +393,20 @@ function check(name, condition, detail) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 3: an already saved key is masked, never refilled, and survives
+// Scenario 3: "重新读取" re-seeds from a file that changed on disk.
+// ---------------------------------------------------------------------------
+{
+  const r = await runScenario("refresh");
+  console.log("[refresh]", JSON.stringify(r.checks ?? r));
+  check("refresh: reload button present", r.checks?.reloadButtonFound, r.checks);
+  check("refresh: list empty before reload", r.checks?.itemsBeforeReload === 0, r.checks?.itemsBeforeReload);
+  check("refresh: loaded the provider", r.checks?.itemsAfterReload === 1, r.checks?.itemsAfterReload);
+  check("refresh: reload issued a load", (r.checks?.loadCalls ?? 0) >= 2, r.checks?.loadCalls);
+  check("refresh: empty state gone", r.checks?.emptyAfterAdd === 0, r.checks?.emptyAfterAdd);
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 4: an already saved key is masked, never refilled, and survives
 // an untouched save (AC-009).
 // ---------------------------------------------------------------------------
 {
