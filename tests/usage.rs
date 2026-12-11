@@ -759,6 +759,152 @@ fn ac006_idempotency_key_is_source_plus_row_id() {
     assert_eq!(fallback.source_key(), "s|t|17");
 }
 
+/// **F-05 regression guard** — the idempotency insert must use the
+/// *targeted* `ON CONFLICT(source, source_key) DO NOTHING`, never a
+/// blanket `INSERT OR IGNORE`.
+///
+/// The blanket form also swallows NOT NULL violations: the offending
+/// row would disappear **without an error** and be reported as
+/// "skipped" — exactly the "静默丢行并伪装成 skipped" that AC-006
+/// forbids. Without a test, that regression is invisible: every other
+/// usage test stays green (this is what QA's mutation test showed).
+///
+/// **How the non-uniqueness conflict is produced.** The production
+/// `usage_records` DDL has `session_id TEXT NOT NULL`, but
+/// `UsageRecord::session_id` is a `String`, so the production API
+/// cannot hand a NULL to a NOT NULL column. The scenario is therefore
+/// built with a **stricter variant of the very same table** —
+/// identical columns and identical `UNIQUE(source, source_key)`,
+/// except that `turn_id` is `NOT NULL` too. A record without a turn id
+/// then violates a NOT NULL constraint that is *not* the idempotency
+/// key's uniqueness constraint.
+///
+/// The insert goes through the production path
+/// (`Store::save_usage_records` → `usage::db::insert_records`), so the
+/// statement under test **is** the production statement.
+#[test]
+fn ac006_a_non_unique_constraint_violation_is_not_silently_skipped() {
+    let dir = tmp_dir("n02-nonunique");
+    let path = dir.path().join("runs.db");
+
+    // 1. Let the production schema create the table ...
+    {
+        let store = Store::open(&path).expect("opening usage db");
+        assert_eq!(store.count_usage_records().unwrap(), 0);
+    }
+
+    // 2. ... then re-create it with the stricter `turn_id` constraint.
+    //    (Dropping the table also drops its indexes; `Store::open`
+    //    recreates them, the schema is idempotent.)
+    {
+        let conn = Connection::open(&path).expect("reopening usage db");
+        conn.execute_batch(
+            "DROP TABLE usage_records;
+             CREATE TABLE usage_records (
+                 id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                 source             TEXT    NOT NULL,
+                 source_row_id      INTEGER,
+                 source_key         TEXT    NOT NULL,
+                 session_id         TEXT    NOT NULL,
+                 turn_id            TEXT    NOT NULL,
+                 agent_name         TEXT,
+                 model              TEXT,
+                 ts_ms              INTEGER NOT NULL,
+                 input_tokens       INTEGER,
+                 output_tokens      INTEGER,
+                 reasoning_tokens   INTEGER,
+                 cache_read_tokens  INTEGER,
+                 cache_write_tokens INTEGER,
+                 latency_ms         INTEGER,
+                 UNIQUE(source, source_key)
+             );",
+        )
+        .expect("reshaping the usage table");
+    }
+
+    let store = Store::open(&path).expect("reopening usage db");
+    let before = store.count_usage_records().unwrap();
+
+    let record = UsageRecord {
+        source: AgentSource::SelfRuns,
+        source_row_id: None,
+        session_id: "session-n02".into(),
+        turn_id: None, // violates the stricter NOT NULL
+        agent_name: None,
+        model: None,
+        ts_ms: 1_700_000_000_000,
+        input_tokens: Some(100),
+        output_tokens: Some(50),
+        reasoning_tokens: None,
+        cache_read_tokens: None,
+        cache_write_tokens: None,
+        latency_ms: None,
+    };
+
+    // 3. The production insert must **fail**, not skip the row.
+    match store.save_usage_records(&[record.clone()]) {
+        Err(err) => {
+            let chain: Vec<String> = err.chain().map(|c| c.to_string()).collect();
+            let msg = chain.join(": ");
+            assert!(
+                msg.contains("NOT NULL"),
+                "the failure must name the violated constraint, got: {msg}"
+            );
+        }
+        Ok(stats) => panic!(
+            "a NOT NULL violation must be reported as an error, not silently \
+             skipped (inserted={}, skipped={}) — the blanket `INSERT OR IGNORE` \
+             form is back",
+            stats.inserted, stats.skipped
+        ),
+    }
+
+    // 4. Nothing was written.
+    assert_eq!(
+        store.count_usage_records().unwrap(),
+        before,
+        "the rejected insert must not change the row count"
+    );
+
+    // 5. The contrast: the blanket form really does swallow the very
+    //    same violation — this is *why* the targeted form is required.
+    {
+        let conn = Connection::open(&path).expect("reopening usage db");
+        let changed = conn
+            .execute(
+                "INSERT OR IGNORE INTO usage_records
+                     (source, source_key, session_id, turn_id, ts_ms)
+                 VALUES ('self', 'row:999', 'session-n02', NULL, 1)",
+                [],
+            )
+            .expect("INSERT OR IGNORE must not error — it skips the row instead");
+        assert_eq!(
+            changed, 0,
+            "INSERT OR IGNORE skips the offending row instead of failing"
+        );
+    }
+    assert_eq!(
+        store.count_usage_records().unwrap(),
+        before,
+        "the silently skipped row must not be counted either"
+    );
+
+    // 6. The targeted form still ignores the conflict it is meant to
+    //    ignore: a replay is skipped, never an error.
+    let good = UsageRecord {
+        turn_id: Some("turn-1".into()),
+        ..record
+    };
+    let first = store
+        .save_usage_records(&[good.clone()])
+        .expect("a valid record inserts");
+    assert_eq!((first.inserted, first.skipped), (1, 0));
+    let replay = store
+        .save_usage_records(&[good])
+        .expect("a replay is skipped, not an error");
+    assert_eq!((replay.inserted, replay.skipped), (0, 1));
+}
+
 // ============================================================================
 // AC-007 / AC-009 — SQL aggregation, performance, cache hit ratio.
 // ============================================================================
