@@ -284,4 +284,31 @@ mod tests {
         let StreamDelta::Chunk { raw } = &deltas[0] else { panic!() };
         assert_eq!(raw["choices"][0]["delta"]["content"], "hello");
     }
+
+    /// Regression guard: the `data: [DONE]` sentinel is forwarded to the
+    /// consumer but does **not** terminate the parser — frames that follow
+    /// it are still yielded. The parser stops when the body stream ends.
+    #[tokio::test]
+    async fn done_sentinel_does_not_stop_parsing() {
+        let body = "data: {\"a\":1}\n\n\
+                    data: [DONE]\n\n\
+                    data: {\"b\":2}\n\n";
+        let deltas = collect(one_chunk(body)).await;
+        assert_eq!(deltas.len(), 3);
+        assert!(matches!(deltas[1], StreamDelta::Done));
+        let StreamDelta::Chunk { raw } = &deltas[2] else { panic!() };
+        assert_eq!(raw["b"], 2);
+    }
+
+    /// Regression guard: a `data: [DONE]` sentinel that lands at EOF
+    /// without a trailing newline is still flushed and yielded as `Done`.
+    #[tokio::test]
+    async fn done_sentinel_at_eof_without_trailing_newline() {
+        let body = "data: {\"a\":1}\n\ndata: [DONE]";
+        let deltas = collect(one_chunk(body)).await;
+        assert_eq!(deltas.len(), 2);
+        let StreamDelta::Chunk { raw } = &deltas[0] else { panic!() };
+        assert_eq!(raw["a"], 1);
+        assert!(matches!(deltas[1], StreamDelta::Done));
+    }
 }

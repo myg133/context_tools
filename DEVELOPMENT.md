@@ -26,10 +26,10 @@ End-to-end verified against a real OpenAI-compatible endpoint
 | `ct validate` / `ct trace` / `ct run` CLI | ✅ | env vars for LLM config |
 | Tauri 2 + Svelte 5 UI (Compose + Trace tabs) | ✅ | Standalone .exe + .msi + NSIS |
 | Tauri ACL (dialog plugin permissions) | ✅ | `capabilities/default.json` |
-| 82 integration + unit tests | ✅ | All green |
+| 84 integration + unit tests | ✅ | All green |
 
-**Test counts** (run `cargo test` — 82 total):
-- Lib unit: 40
+**Test counts** (run `cargo test` — 84 total):
+- Lib unit: 42
 - `tests/assembler.rs`: 11
 - `tests/executor.rs`: 12
 - `tests/loop.rs`: 7
@@ -148,7 +148,7 @@ run_compare, CompareArm, CompareArmSpec, DiffSummary
 - **Pure logic is pure.** Assembler, parser, strategies, message translation have no I/O — easy to test, easy to replay deterministically.
 - **Real I/O is isolated** behind traits (`LlmAdapter`, `ToolExecutor`) so tests can substitute mocks.
 - **Provider-agnostic where it matters.** Trace schema + slot types + message types are OpenAI-shaped but don't reference OpenAI types in their names. The OpenAI-specific code lives in `llm/openai_compat.rs`.
-- **Deterministic strategies.** All overflow strategies produce the same output for the same input (modulo the LLM), so traces are replayable. Note the split: `fixed` and `rolling` are real implementations, while `priority` and `summary` are **stubs** that only truncate the content to the slot budget (`src/assembler.rs` — note string `"… strategy stub: truncated to budget"`, trace label `"<kind> (stub: truncate)"`). The demo design `examples/weather-agent.yaml` deliberately uses both stubs (the `persona` slot uses `priority`, the `conversation` slot uses `summary`); both are annotated inline in that file.
+- **Deterministic strategies.** All overflow strategies produce the same output for the same input (modulo the LLM), so traces are replayable. Note the split: `fixed` and `rolling` are real implementations, while `priority` and `summary` are **stubs**. The two stubs act at different stages: `priority` is text-level (truncates the resolved content to the slot budget — trace label `"priority (stub: truncate)"`, note `"priority strategy stub: truncated to budget"`), while `summary` is history-level and keeps every turn (note `"summary strategy stub: keeping all turns; LLM compression not yet implemented"`), truncating the assembled text as well only when it exceeds the slot budget (adding `"summary strategy stub: truncated to budget"`). A slot whose content is within budget records no strategy note at all. The demo design `examples/weather-agent.yaml` deliberately uses both stubs (the `persona` slot uses `priority`, the `conversation` slot uses `summary`); both are annotated inline in that file.
 - **`async fn` in traits** is stable in Rust 1.75+. Use `impl Future + Send` returns, not `async_trait` crate.
 
 ### Tooling
@@ -417,7 +417,7 @@ ct run --design examples/weather-agent.yaml --turn '...' --mock --mock-responses
 When starting the next Mavis session to continue work:
 
 - [ ] Read this file first.
-- [ ] Run `cargo test` — confirm 82/82 green before changing anything.
+- [ ] Run `cargo test` — confirm 84/84 green before changing anything.
 - [ ] Run `cargo build --all-targets` — the build is warning-clean as of v0.6.0; keep it that way.
 - [ ] The 5 planned features are all done; pick work from the known limitations in §7 (e.g. real `priority` / `summary` strategies, retry / backoff on LLM calls).
 - [ ] If API-key handling touches your code path, run the safety check from §5.

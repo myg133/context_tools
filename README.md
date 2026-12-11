@@ -16,7 +16,7 @@ What's working:
 - ✅ Design YAML schema (`examples/weather-agent.yaml`)
 - ✅ Type-safe parsing + structural validation
 - ✅ **Assembler** — slot ordering by position, content resolution, overflow strategies
-- ✅ **Strategies** — `fixed` (with ±N% elastic) and `rolling` (turn-level filter + text truncate) are real implementations; `priority` / `summary` are stubs that only truncate to the budget (see [Strategies](#strategies))
+- ✅ **Strategies** — `fixed` (with ±N% elastic) and `rolling` (turn-level filter + text truncate) are real implementations; `priority` / `summary` are stubs — `priority` truncates a **text slot** to its budget, `summary` keeps **every history turn** and only truncates as well when the assembled text is over budget (see [Strategies](#strategies))
 - ✅ **Trace** — per-turn JSON trace with token estimates, source provenance, strategy notes, **nested `steps[]`**
 - ✅ **OpenAI-compatible adapter** — fully wired to reqwest (rustls, async); covers OpenAI / Azure / OpenRouter / Together / Groq / DeepSeek / Ollama / vLLM
 - ✅ **Slot → messages translation** — system / history / user / tool_calls / tool_results all mapped to OpenAI message shape
@@ -29,12 +29,12 @@ What's working:
 - ✅ **Trace persistence (SQLite)** — runs stored under `~/.ct/runs.db`; list / get / delete, and replay from a stored trace
 - ✅ **Compare mode (A/B)** — two variants run side-by-side in parallel, with a changed-slot / token / step diff summary
 - ✅ **API key safety** — never logged, never echoed in errors, only sent as `Authorization: Bearer …` over HTTPS
-- ✅ **82 tests** — lib unit (40) + assembler (11) + executor (12) + loop (7) + openai_compat (12)
+- ✅ **84 tests** — lib unit (42) + assembler (11) + executor (12) + loop (7) + openai_compat (12)
 
 All five planned features are done: tiktoken tokenization, SSE streaming, multi-turn REPL, SQLite persistence, and A/B compare.
 
 Known limitations (full list in [DEVELOPMENT.md](./DEVELOPMENT.md) §7):
-- `priority` and `summary` only truncate to the slot budget — priority-based dropping and LLM summarisation are not implemented yet.
+- `priority` truncates a text slot to its budget and `summary` keeps every history turn — priority-based dropping and LLM summarisation are not implemented yet.
 - Tool-call deltas are not streamed inline; the MVP streams the final synthesis text only.
 - No retry / backoff on LLM calls, and tool execution is not streamed.
 
@@ -124,11 +124,11 @@ are replayable.
 - `fixed { elasticity: N }` — hard ±N% around the budget target
 - `rolling { n: N }` — keep only the latest N items
 
-**Stubs** (truncate to the slot budget — no priority ordering, no LLM summarisation):
-- `priority` — currently only truncates the content to the budget; dropping by slot priority is **not** implemented
-- `summary` — currently only truncates the content to the budget; LLM-summarizing older turns is **not** implemented
+**Stubs** (no priority ordering, no LLM summarisation):
+- `priority` — acts on a **text slot**: when the resolved content is over the slot budget it is truncated to that budget, and the trace records the label `"priority (stub: truncate)"` plus the note `priority strategy stub: truncated to budget`. Dropping by slot priority is **not** implemented.
+- `summary` — acts on a **history slot**: the stub keeps *every* turn and records the note `summary strategy stub: keeping all turns; LLM compression not yet implemented`. LLM-summarizing older turns is **not** implemented. Only if the assembled history text then exceeds the slot budget does the text-level pass truncate it as well, adding `summary strategy stub: truncated to budget`.
 
-Both stubs are labelled in the trace (`"priority (stub: truncate)"` / `"summary (stub: truncate)"`) and carry a `… strategy stub: truncated to budget` note, so a trace never hides the fact that the real strategy did not run.
+A slot whose content is within its budget records no strategy note at all, so each note above appears only when its condition is actually hit. Either way the trace shows that the real strategy did not run.
 
 > The demo design [`examples/weather-agent.yaml`](./examples/weather-agent.yaml) uses the two stub strategies deliberately: the `persona` slot uses `priority` and the `conversation` slot uses `summary`. Both are annotated inline in that file.
 
