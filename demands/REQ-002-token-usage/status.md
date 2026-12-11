@@ -2,7 +2,7 @@
 
 - **状态**: 进行中
 - **更新者**: ba-mavis-20261211112500-c7f3
-- **更新时间**: 2026-12-11 13:58
+- **更新时间**: 2026-12-11 15:30
 
 ## 状态历史
 
@@ -13,14 +13,60 @@
 | 2026-12-11 13:55 | 草稿 | 已评审 | ba-mavis-20261211112500-c7f3 | 用户指令"推进评审后派 Dev 实现"视为评审授权。BA 复核草稿并**全量重测数据源与既有代码**（见下），补全 `demand.md` + `acceptance.md`（13 条 AC）+ 订正 `design-summary.md` 三处冲突 |
 | 2026-12-11 13:55 | 已评审 | 已就绪 | ba-mavis-20261211112500-c7f3 | 评审结论：**可派单**。验收标准已可逐条机器验证（命令在本机 pwsh 实测可用），范围/口径/边界清晰，无阻塞项 |
 | 2026-12-11 13:58 | 已就绪 | 进行中 | ba-mavis-20261211112500-c7f3 | 已认领并派单：worktree `feature-REQ-002`、分支 `feature/REQ-002`（基线 `develop@090409c`，即 REQ-001 合并后的 84 测试全绿基线）、manifest `feature-meta/manifest.json`（commit `2fff968`，由 aw 工具链生成）。派 Dev 实现 S1–S6（见 `design-summary.md` §8），范围以 `acceptance.md` 的 13 条 AC 为准 |
+| 2026-12-11 14:40 | 进行中 | 待验证 | ba-mavis-20261211112500-c7f3 | Dev 交付（`e85028b` 主体实现 + `2a8f3b8` 夹具清理），已推 origin。BA 独立复跑门禁：0 告警、107 测试全绿（84 基线 + 23 新增：lib 3 + tests/usage.rs 20）、金额关键词 0 命中、`src/` 对 `cost` 0 命中、`ui/package.json` 与 lock **零 diff**、`BA/` 未被改动。代码层抽查：`Usage` 保留 wire 三字段 + 5 个 Option 经 `#[serde(from)]` 还原、MCode 适配器 `SQLITE_OPEN_READ_ONLY` + SELECT 列白名单、幂等键 `row:<id>`、`cache_hit_ratio` 走 `NULLIF`。派 QA 做 Pre-merge 独立验证 |
+| 2026-12-11 15:16 | 待验证 | 已退回 | ba-mavis-20261211112500-c7f3 | QA Pre-merge（`feature-meta/verification-report-req002.md`）判 **需修改后重新验证**：13 条 AC 中 11 条达标、1 条部分达标（AC-007）、AC-010 空库路径不达标；报 **F-01【高】**（空 `usage_records` 表上 `ct usage summary` / 桌面端 `usage_totals` 直接报错退出码 1，**本机 `~/.ct/runs.db` 当前正是该状态 = 全新用户首次必踩**）与 F-02~F-07（中/低）。另报 **6 条 AC 自身缺陷（B-01~B-06）**。BA 已独立复现 F-01（`Error: Invalid column type Null at index: 1, name: input_tokens`，EXIT=1），并核实 F-03（`CompareView.svelte:314` 也有同源改动，Dev 自报清单少算 1 处） |
+| 2026-12-11 15:30 | 已退回 | 进行中 | ba-mavis-20261211112500-c7f3 | 处置：①**BA 先修自己的 AC 缺陷**（`ba3428b`）—— B-03 订正"六类"笔误为「5 原子字段 + 派生 prompt 合计」、B-01 强制 AC-005 经生产代码取值（禁止本地常量算术）、B-05 把 AC-003 的"不读 raw"改为**哨兵值注入**（源夹具用真库列名 `raw`/`cost_usd`，填哨兵与非零金额，断言导入后表内无哨兵且 token 总额不受影响）、F-02/B-02 把 AC-007 拆为「聚合 < 1s」+「10 万行导入 < 2s」并指定 **release 口径**、新增**门禁 7：空表健壮性**；②派回 Dev 修 F-01（阻塞）、F-05（`INSERT OR IGNORE` → `ON CONFLICT(source,source_key) DO NOTHING`）、F-04（补注释说明 `#[serde(from)]` 下字段级属性不参与反序列化），并按新 AC 补空表用例与哨兵用例 |
 
 ## 退回原因
 
-（仅 `已退回` 时填写）
+**QA 判定：需修改后重新验证（2026-12-11 15:16）**
+
+阻塞项仅 1 条，其余为观察项与 AC 自身缺陷：
+
+| 编号 | 严重度 | 位置 | 问题 |
+|---|---|---|---|
+| **F-01** | **高** | `src/usage/db.rs:365-391`（`global_totals` 的 `row.get::<i64>`） | `usage_records` 零行时 `SUM()` 返回 SQL NULL，代码按 `i64` 读 → `Invalid column type Null at index: 1`。影响 `ct usage summary` 与桌面端 `usage_totals`，后者使 `UsageView.load()` 一开始就抛错、整个用量视图不渲染。**本机默认库正是空表** |
+| F-02 | 中 | `tests/usage.rs:579-583` | AC-007「导入+聚合 < 1s」release 实测 1.62s 未达标 —— 经查是 **BA 的 AC 把两类耗时捆在一个预算里**，本轮已修订 AC 拆分预算（非放宽门槛：聚合仍要求 < 1s） |
+| F-03 | 中 | `ui/src/lib/components/CompareView.svelte:314-318` | 范围蔓延自报清单不全：Dev 只报 2 处 `extractFinalResponse` 修复，实为 **3 处**（App / ChatView / CompareView） |
+| F-04 | 低 | `src/llm/types.rs:221-249` | `#[serde(from="UsageWire")]` 下字段级 `#[serde(default)]` 不参与反序列化 —— **行为正确**，仅字面满足 AC；要求补注释 |
+| F-05 | 低 | `src/usage/db.rs:224-256` | `INSERT OR IGNORE` 会忽略所有约束冲突（不止 UNIQUE），未来可能静默丢行并计入 `skipped` |
+| F-06 | 低 | `src/usage/mcode.rs:158-190` | 无增量导入，每次全量重扫；当前可接受，另开需求 |
+| F-07 | 低 | `src/llm/types.rs:288-291` | 流式 usage 解析变严格：缺 `total_tokens` 的 chunk 整条丢弃（旧代码记 0）；与 AC-001 一致，属行为变化需知情 |
+
+**范围蔓延定性（BA 接受，但须在 PR 单独登记）**：4 处 REQ-001 遗留前端缺陷修复均属
+「必要前置」或「越界但无害」—— `App.svelte` 的 `../lib/types` 错误导入路径是**阻断级**
+（`ui/lib/` 目录不存在，前端构建必挂）；3 处 `s.details?.details_kind` → `s.details_kind`
+是**真死逻辑修复**（QA 用探针 crate 证明 `details_kind`/`content` 确在 Step 顶层，
+未改动的 `StepRow.svelte` 一直用顶层写法）；删 `loadTraceByPath`、删未用 `Trace` 导入为死代码清理。
 
 ## 阻塞项
 
-无。可派单。
+**1 条**：F-01（空表报错）——已派回 Dev 修复。其余 F-02/F-03/F-05/F-06/F-07 为观察项，
+F-02 已由 BA 修订 AC 解决，F-06 明确排除在本需求范围外。
+
+## QA 复验记录（2026-12-11 15:16）
+
+QA 报告：`feature-REQ-002/feature-meta/verification-report-req002.md`（22,265 B，未 commit）。
+QA 的工作方式值得记录：它**不采信 Dev 自报**，自己搭了一个 `%TEMP%` 下的临时 crate
+反序列化真实的 `Step` / `Usage` 类型取证，并用 Python 只读直查真库做双向交叉核对。
+
+**BA 已独立复现的关键项**：
+- F-01：`ct usage summary --db <空库>` → `Error: Invalid column type Null at index: 1, name: input_tokens`，`EXIT=1`
+- F-03：`git diff develop...HEAD -- ui/src/lib/components/CompareView.svelte` 确含同源 `extractFinalResponse` 改动
+
+**BA 采信的 QA 结论**：
+- **B-03 属实**（BA 自己的笔误）：`demand.md` 与 `acceptance.md` 共 4 处写"六字段/六类"，
+  但原子字段只有 5 个。已订正。
+- **B-01 属实**：AC-005 原允许 `assert_eq!(200+800+0, 1000)` 这种**不含生产代码**的断言，
+  一个漏加 reasoning 的实现也能通过。已改为强制经生产路径 + 变异测试要求。
+- **B-05 属实**：AC-003 原靠"导入结果不含正文字段"证明不读 `raw`，但 `usage_records` 本就没有
+  正文字段，**恒真空转**；且夹具把金额列改名成 `monetary_amount`，一个白名单漏进 `cost_usd`
+  的实现照样能过。已改为哨兵值注入 + 强制真库列名。
+- **B-02 / F-02 属实**：AC-007 期望结果与"最便宜的验证"自相矛盾，且未规定 profile。已拆分并指定 release。
+- **B-04 / F-04 属实**：`#[serde(from)]` 下字段级 `#[serde(default)]` 不参与反序列化。
+  BA 判断**行为正确**，只需补注释（已派 Dev）。
+- **B-06 属实**：AC-006 的夹具 `(session, turn, ts)` 天然唯一，无法区分幂等键是否退化；
+  真库导入 + `source_key()` 单测兜住了。BA 接受，不再追加 AC。
 
 ## 评审补全记录（BA，2026-12-11 13:5x）
 
