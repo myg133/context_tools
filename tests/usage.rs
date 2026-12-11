@@ -164,6 +164,91 @@ fn make_mcode_fixture(dir: &Path, rows: usize) -> PathBuf {
     path
 }
 
+/// A synthetic MCode runtime database with the same schema as the real
+/// one, but with **explicitly uneven sessions**: every session gets its
+/// own number of calls and its own cache-hit profile.
+///
+/// AC-009 compares the *weighted* global ratio
+/// (`SUM(cache_read) / SUM(prompt)`) with the value the tool computes.
+/// An unweighted average of the per-session ratios coincides with the
+/// weighted one only when every session has the same size *and* the
+/// same profile — so an even fixture would let a wrong implementation
+/// pass. This one breaks **both** properties on purpose.
+///
+/// The rows carry the same sensitive columns (`cost_usd`, `raw`) as
+/// [`make_mcode_fixture`], so the whole fixture family stays consistent.
+fn make_mcode_fixture_uneven(
+    dir: &Path,
+    sessions: &[(&str, usize, i64, i64)],
+) -> PathBuf {
+    let path = dir.join("runtime-state.sqlite");
+    let conn = Connection::open(&path).expect("creating fixture");
+    conn.execute_batch(
+        "CREATE TABLE local_runtime_token_usage (
+            id                INTEGER PRIMARY KEY,
+            session_id        TEXT    NOT NULL,
+            agent_name        TEXT    NOT NULL,
+            framework_type    TEXT    NOT NULL,
+            turn_id           TEXT,
+            model             TEXT,
+            ts                INTEGER NOT NULL,
+            input_tokens      INTEGER NOT NULL,
+            output_tokens     INTEGER NOT NULL,
+            reasoning_tokens  INTEGER NOT NULL,
+            cache_read_tokens INTEGER NOT NULL,
+            cache_write_tokens INTEGER NOT NULL,
+            cost_usd          REAL,
+            raw               TEXT
+        );
+        CREATE TABLE local_runtime_sessions (
+            session_id    TEXT PRIMARY KEY,
+            title        TEXT,
+            workspace_dir TEXT,
+            agent_name   TEXT,
+            created_at_ms INTEGER
+        );",
+    )
+    .expect("creating fixture schema");
+
+    let mut id = 0i64;
+    for &(session, calls, input, cache_read) in sessions {
+        for _ in 0..calls {
+            id += 1;
+            conn.execute(
+                "INSERT INTO local_runtime_token_usage
+                     (id, session_id, agent_name, framework_type, turn_id, model, ts,
+                      input_tokens, output_tokens, reasoning_tokens,
+                      cache_read_tokens, cache_write_tokens, cost_usd, raw)
+                 VALUES (?1, ?2, ?3, 'pi-agent', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                rusqlite::params![
+                    id,
+                    session,
+                    "general",
+                    format!("turn-{id}"),
+                    "test-model",
+                    1_700_000_000_000i64 + id,
+                    input,
+                    50i64,
+                    10i64,
+                    cache_read,
+                    0i64,
+                    999.5f64,
+                    format!("SENTINEL-RAW-{id}"),
+                ],
+            )
+            .expect("inserting fixture row");
+        }
+        conn.execute(
+            "INSERT INTO local_runtime_sessions
+                 (session_id, title, workspace_dir, agent_name, created_at_ms)
+             VALUES (?1, ?2, '/tmp/workspace', 'general', 1700000000000)",
+            rusqlite::params![session, format!("Session {session}")],
+        )
+        .expect("inserting fixture session");
+    }
+    path
+}
+
 /// A synthetic run in the tool's own store.
 fn make_self_run(store: &Store) -> i64 {
     let trace = serde_json::json!({
@@ -1020,7 +1105,20 @@ fn ac007_a_group_without_prompt_has_no_ratio() {
 #[test]
 fn ac009_cache_hit_ratio_matches_the_direct_source_computation() {
     let dir = tmp_dir("ratio");
-    let fixture = make_mcode_fixture(dir.path(), 40);
+    // The sessions are **uneven on purpose**: different sizes *and*
+    // different cache-hit profiles. The global ratio is weighted
+    // (`SUM(cache_read) / SUM(prompt)`); an unweighted average of the
+    // per-session ratios only happens to agree with it when every
+    // session has the same size *and* the same profile.
+    let fixture = make_mcode_fixture_uneven(
+        dir.path(),
+        &[
+            // session          calls  input  cache_read
+            ("session-big",       30,   100,     1900),
+            ("session-mid",       10,   100,      900),
+            ("session-small",      3,   100,      100),
+        ],
+    );
     let (_db, store) = tmp_usage_db("ratio");
 
     let adapter = MCodeRuntimeDb::new(&fixture);
@@ -1042,17 +1140,49 @@ fn ac009_cache_hit_ratio_matches_the_direct_source_computation() {
 
     // ... and computed from the imported records.
     let sessions = store.usage_sessions(None).unwrap();
-    let imported: f64 = sessions
+    assert_eq!(sessions.len(), 3, "three sessions in the fixture");
+    let aggregated = store.usage_totals().unwrap().cache_hit_ratio.expect("a ratio");
+
+    // The global ratio is **weighted**: the summed cached prompt tokens
+    // over the summed prompt tokens — *not* the mean of the per-session
+    // ratios.
+    assert_eq!(aggregated, direct, "the imported ratio must match the source");
+
+    // Each session carries the ratio of its own rows.
+    let ratio_of = |sid: &str| -> f64 {
+        sessions
+            .iter()
+            .find(|s| s.session_id == sid)
+            .expect("the session is there")
+            .cache_hit_ratio
+            .expect("a ratio")
+    };
+    assert!(
+        (ratio_of("session-big") - 1900.0 / 2000.0).abs() < 1e-12,
+        "the big session's ratio"
+    );
+    assert!(
+        (ratio_of("session-mid") - 900.0 / 1000.0).abs() < 1e-12,
+        "the mid session's ratio"
+    );
+    assert!(
+        (ratio_of("session-small") - 100.0 / 200.0).abs() < 1e-12,
+        "the small session's ratio"
+    );
+
+    // The fixture keeps its discriminating power: the *unweighted* mean
+    // of the per-session ratios is a different number, so an
+    // implementation that averages instead of weighting cannot pass the
+    // assertion above.
+    let unweighted: f64 = sessions
         .iter()
         .map(|s| s.cache_hit_ratio.expect("a ratio"))
         .sum::<f64>()
         / sessions.len() as f64;
-    let aggregated = store.usage_totals().unwrap().cache_hit_ratio.expect("a ratio");
-
-    assert_eq!(aggregated, direct, "the imported ratio must match the source");
     assert!(
-        (imported - direct).abs() < 1e-9,
-        "per-session ratios must average to the same value ({imported} vs {direct})"
+        (unweighted - direct).abs() > 1e-3,
+        "the fixture must tell weighted and unweighted apart \
+         (unweighted {unweighted} vs weighted {direct})"
     );
 
     // The fixture is built with the real source's proportions, so the
