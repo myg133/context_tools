@@ -67,3 +67,6 @@ Thumbs.db
 # ---- Build cache that's also reproduced by tooling ----
 **/*.tsbuildinfo
 **/.cache/
+
+# ---- Agent Workspace local staging (未跟踪) ----
+.local/
