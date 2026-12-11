@@ -19,23 +19,47 @@ use rusqlite::Connection;
 // ============================================================================
 
 /// A throwaway directory under the system temp dir.
-fn tmp_dir(tag: &str) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let mut p = std::env::temp_dir();
-    p.push(format!("ct-usage-test-{tag}-{nanos}"));
-    std::fs::create_dir_all(&p).expect("creating temp dir");
-    p
+///
+/// The directory is removed when the test finishes — no fixture residue
+/// is left behind.
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let mut p = std::env::temp_dir();
+        p.push(format!("ct-usage-test-{tag}-{nanos}"));
+        std::fs::create_dir_all(&p).expect("creating temp dir");
+        Self { path: p }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// A throwaway directory under the system temp dir.
+fn tmp_dir(tag: &str) -> TempDir {
+    TempDir::new(tag)
 }
 
 /// A usage database for the normalized records.
-fn tmp_usage_db(tag: &str) -> (PathBuf, Store) {
+fn tmp_usage_db(tag: &str) -> (TempDir, Store) {
     let dir = tmp_dir(tag);
-    let path = dir.join("runs.db");
+    let path = dir.path().join("runs.db");
     let store = Store::open(&path).expect("opening usage db");
-    (path, store)
+    (dir, store)
 }
 
 /// Build a synthetic MCode runtime database with the same schema as the
@@ -285,7 +309,7 @@ fn ac005_provider_mapping_matches_the_documented_table() {
 #[test]
 fn ac002_two_sources_produce_the_same_record_shape() {
     let dir = tmp_dir("shapes");
-    let fixture = make_mcode_fixture(&dir, 1);
+    let fixture = make_mcode_fixture(dir.path(), 1);
     let mcode = MCodeRuntimeDb::new(fixture);
     let mcode_records = mcode.scan().expect("scanning mcode");
 
@@ -382,7 +406,7 @@ fn ac004_the_normalized_model_carries_no_monetary_field() {
 #[test]
 fn ac003_import_is_read_only_and_complete() {
     let dir = tmp_dir("readonly");
-    let fixture = make_mcode_fixture(&dir, 10);
+    let fixture = make_mcode_fixture(dir.path(), 10);
 
     let before = std::fs::metadata(&fixture).unwrap();
     let before_len = before.len();
@@ -426,7 +450,7 @@ fn ac003_import_is_read_only_and_complete() {
 #[test]
 fn ac003_missing_columns_degrade_to_none_instead_of_panicking() {
     let dir = tmp_dir("tolerant");
-    let path = dir.join("runtime-state.sqlite");
+    let path = dir.path().join("runtime-state.sqlite");
     {
         let conn = Connection::open(&path).unwrap();
         // A source whose schema lost two of the counters.
@@ -464,7 +488,7 @@ fn ac003_missing_columns_degrade_to_none_instead_of_panicking() {
     assert_eq!(records[0].cache_read_tokens, Some(4));
 
     // A source without the table at all is not an error either.
-    let empty = dir.join("empty.sqlite");
+    let empty = dir.path().join("empty.sqlite");
     Connection::open(&empty).unwrap();
     assert!(MCodeRuntimeDb::new(&empty).scan().unwrap().is_empty());
 }
@@ -476,7 +500,7 @@ fn ac003_missing_columns_degrade_to_none_instead_of_panicking() {
 #[test]
 fn ac006_repeated_imports_do_not_grow_the_table() {
     let dir = tmp_dir("idempotent");
-    let fixture = make_mcode_fixture(&dir, 12);
+    let fixture = make_mcode_fixture(dir.path(), 12);
     let (_db, store) = tmp_usage_db("idempotent");
 
     let adapter = MCodeRuntimeDb::new(&fixture);
@@ -540,7 +564,7 @@ fn ac006_idempotency_key_is_source_plus_row_id() {
 #[test]
 fn ac007_aggregation_runs_in_sql_and_stays_under_a_second() {
     let dir = tmp_dir("perf");
-    let fixture = make_mcode_fixture(&dir, 100_000);
+    let fixture = make_mcode_fixture(dir.path(), 100_000);
     let (_db, store) = tmp_usage_db("perf");
 
     let adapter = MCodeRuntimeDb::new(&fixture);
@@ -603,7 +627,7 @@ fn ac007_a_group_without_prompt_has_no_ratio() {
 #[test]
 fn ac009_cache_hit_ratio_matches_the_direct_source_computation() {
     let dir = tmp_dir("ratio");
-    let fixture = make_mcode_fixture(&dir, 40);
+    let fixture = make_mcode_fixture(dir.path(), 40);
     let (_db, store) = tmp_usage_db("ratio");
 
     let adapter = MCodeRuntimeDb::new(&fixture);
@@ -653,7 +677,7 @@ fn ac009_cache_hit_ratio_matches_the_direct_source_computation() {
 #[test]
 fn ac008_self_and_imported_records_are_aggregated_side_by_side() {
     let dir = tmp_dir("shared");
-    let fixture = make_mcode_fixture(&dir, 6);
+    let fixture = make_mcode_fixture(dir.path(), 6);
     let (_db, store) = tmp_usage_db("shared");
 
     // This tool's own run.
@@ -719,8 +743,8 @@ fn ac008_self_and_imported_records_are_aggregated_side_by_side() {
 #[test]
 fn ac010_cli_imports_and_queries_usage() {
     let dir = tmp_dir("cli");
-    let fixture = make_mcode_fixture(&dir, 8);
-    let db = dir.join("usage.db");
+    let fixture = make_mcode_fixture(dir.path(), 8);
+    let db = dir.path().join("usage.db");
 
     let bin = env!("CARGO_BIN_EXE_ct");
 
@@ -895,7 +919,7 @@ fn ac013_old_trace_json_still_deserializes() {
 #[test]
 fn usage_breaks_down_by_day_model_and_agent() {
     let dir = tmp_dir("dims");
-    let fixture = make_mcode_fixture(&dir, 12);
+    let fixture = make_mcode_fixture(dir.path(), 12);
     let (_db, store) = tmp_usage_db("dims");
 
     let adapter = MCodeRuntimeDb::new(&fixture);
@@ -923,7 +947,7 @@ fn the_api_the_desktop_commands_use_is_covered() {
 
     // Import into a scratch database.
     let dir = tmp_dir("commands");
-    let fixture = make_mcode_fixture(&dir, 4);
+    let fixture = make_mcode_fixture(dir.path(), 4);
     let (_db, store) = tmp_usage_db("commands");
 
     let adapter = MCodeRuntimeDb::new(fixture);
