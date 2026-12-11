@@ -105,4 +105,6 @@ python <skill>/scripts/aw.py claim next      # 认领下一个 REQ
 python <skill>/scripts/aw.py msg report --subject "..." --body "..."   # BA 报备
 ```
 
-规范文档：`skills/agent-workspace/SKILL.md`（索引）→ `references/roles/<角色>.md` / `references/global/` / `references/lifecycle/`。
+规范文档（本仓库不含 skill 源码，需读本机 skill 目录）：
+`C:\Users\myg133\.minimax\skills\agent-workspace\SKILL.md`（索引）→ `references/roles/<角色>.md` / `references/global/` / `references/lifecycle/`；
+CLI 与 MCP 实现：`C:\Users\myg133\.agents\skills\agent-workspace\scripts\aw.py`。
