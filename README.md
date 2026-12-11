@@ -1,41 +1,38 @@
-# context_tools
+# Context Tools — Agent Workspace 根容器
 
-> （迁移自 develop）
+> **prompt / context 运行时调试器**（Rust 核心 + Tauri 2 / Svelte 5 桌面端 + `ct` CLI）
+> 仓库地址：git@github.com:myg133/context_tools.git ｜ 当前产品版本：v0.6.0
 
-本仓库采用 **Agent Workspace 工作流**（参见 `skills/agent-workspace/`），
-使用 `workspace` 分支作为根容器，**所有 worktree 在仓库根平铺**（无中间目录层）。
+本仓库采用 **Agent Workspace 工作流**：`workspace` 分支是仓库根容器，**所有 worktree 在仓库根平铺**（无中间目录层、无嵌套）。业务代码在 `code/`，需求在 `BA/`，部署配置在 `Deploy/`。
 
 ## 目录 ↔ 分支对应表
 
 | 路径 | 分支 | 角色 | 说明 |
 |------|------|------|------|
-| `./` | `workspace` | **根容器** | **只跟踪 README.md + .gitignore**（白名单防御） |
-| `code/` | `develop` | CI 主工作区 | 主开发分支，CI 构建源；`.gitignore` 由 develop 跟踪 |
-| `BA/` | `demand` | BA Agent | 需求管理、迭代计划、Agent 注册；`.gitignore` 由 demand 跟踪 |
-| `Deploy/` | `deploy` | Deploy Agent | helm/k8s/部署配置，不做构建；`.gitignore` 由 deploy 跟踪 |
-| `feature-REQ-xxx/` | `feature/REQ-xxx` | Dev Agent | 需求开发，按需创建，合并后清理 |
+| `./` | `workspace` | **根容器** | **只跟踪 README.md + .gitignore**（双层防御） |
+| `code/` | `develop` | CI 主工作区 | Rust 库 + `ct` CLI + Tauri 桌面端源码；`.gitignore` 由 develop 跟踪 |
+| `BA/` | `demand` | BA Agent | 需求文档、验收标准、迭代计划、调度注册表；`.gitignore` 由 demand 跟踪 |
+| `Deploy/` | `deploy` | Deploy Agent | 部署配置（只放配置，不做构建） |
+| `feature-REQ-xxx/` | `feature/REQ-xxx` | Dev Agent | 单需求开发，按需创建，合并后回收 |
 | `hotfix-xxx/` | `hotfix/xxx` | Dev Agent | 紧急修复，按需创建 |
 
-**所有 worktree 跟 `README.md` 同级**，在仓库根平铺，没有中间目录层（如 `workspaces/`）。
+`main` = 生产发布标记分支（当前指向 v0.6.0 的代码提交），`develop` = 日常集成分支，PR 目标为 `develop`。
 
 **关于 `.gitignore`**：
-- 仓库根 `.gitignore` 使用**双层防御机制**：
-  - **白名单层**：`!README.md` + `!.gitignore` + `*` + `!*/`
-  - **`/*/` 屏蔽层**：忽略所有第一层子目录（worktree 都在第一层）
-- 即使误操作 `git add .` 也不会污染 workspace 分支，worktree 完全不被影响
-- 其他 worktree 各自的 `.gitignore`（如 `code/.gitignore`）由对应工作分支管理，workspace 一概不管
+- 仓库根 `.gitignore` 使用**双层防御**：`!README.md` + `!.gitignore` + `*` + `!*/`（白名单层）+ `/*/`（屏蔽所有第一层子目录）
+- 即使误操作 `git add .`，`workspace` 分支也只会跟踪那 2 个元数据文件
+- 其他 worktree 各自的 `.gitignore` 由对应工作分支管理，workspace 一概不管
 
 ## 快速上手
 
-### 1. 克隆仓库
+### 1. 克隆
 
 ```bash
-git clone <url> my-project
-cd my-project
-# 默认在 workspace/ 主 worktree，看到这份 README
+git clone git@github.com:myg133/context_tools.git
+cd context_tools          # 默认落在 workspace 主 worktree
 ```
 
-### 2. 注册主 worktree（如已部署过可跳过）
+### 2. 注册 worktree（已 clone 过 workspace 分支时）
 
 ```bash
 git worktree add code develop
@@ -43,74 +40,69 @@ git worktree add BA demand
 git worktree add Deploy deploy
 ```
 
-### 3. 接到需求后
+### 3. 跑起来
 
-在仓库根跑：
+```bash
+cd code
+cargo build
+cargo test                # 82 个测试：lib 40 + assembler 11 + executor 12 + loop 7 + openai_compat 12
+cargo run -- validate examples/weather-agent.yaml
+
+cd ui && npm install && npm run tauri dev    # Tauri 2 + Svelte 5 桌面端
+```
+
+### 4. 接到需求后
+
+在仓库根跑（用相对路径保持平铺）：
 
 ```bash
 git worktree add feature-REQ-001 -b feature/REQ-001 develop
 ```
 
-或在 `BA/` 里跑（用 `../` 回到仓库根，再平铺）：
+或在 `BA/` 里跑（`../` 回到仓库根）：
 
 ```bash
-cd BA
-git worktree add ../feature-REQ-001 -b feature/REQ-001 develop
+cd BA && git worktree add ../feature-REQ-001 -b feature/REQ-001 develop
 ```
 
-新 worktree 跟 `code/` `BA/` 在仓库根平铺，**没有中间目录层**。
-
-### 4. 提交 PR
-
-在 `feature-REQ-xxx/` 里编码、测试、提交：
+### 5. 提交 PR
 
 ```bash
 git commit -m "[Dev] {描述} (关联: REQ-xxx)"
 git push -u origin feature/REQ-xxx
-# 在 GitHub/GitLab 创建 PR → develop
+# 在 GitHub 创建 PR → develop
 ```
 
-PR 合并后 Dev Agent 自动清理 worktree（详见 `skills/agent-workspace/references/lifecycle/cleanup.md`）。
+PR 合并后回收 worktree：在仓库根执行 `git worktree remove feature-REQ-001 && git branch -d feature/REQ-001`。
 
 ## 各角色 Agent 入口
 
-- **BA Agent**（主 agent）→ 进入 `BA/` 目录
-- **Dev Agent**（子 agent）→ 进入 `feature-REQ-xxx/` 目录
-- **QA Agent**（子 agent）→ Pre-merge 进 `feature-REQ-xxx/`，Post-merge 进 `code/` + staging
-- **Deploy Agent**（子 agent）→ 进入 `Deploy/` 目录
+- **BA Agent**（主 agent）→ `BA/`（`demand` 分支）：需求、验收标准、状态流转、REQ 编号认领
+- **Dev Agent**（子 agent）→ `feature-REQ-xxx/`：实现 + 自验证 + 开 PR
+- **QA Agent**（子 agent）→ Pre-merge 在 `feature-REQ-xxx/`，Post-merge 在 `code/` + staging
+- **Deploy Agent**（子 agent）→ `Deploy/`：部署配置、发布、回滚
 - **Explore Agent**（子 agent，只读）→ 任意目录
-
-新 agent 启动时先读 `skills/agent-workspace/SKILL.md`（索引），再读 `references/roles/<角色>.md`。
 
 ## 硬规则
 
-- ❌ `workspace` 分支**只跟踪 `README.md` + `.gitignore`**（`git ls-files` 必须只有这两个）
-- ✅ `.gitignore` 使用**双层防御**：白名单层 + `/*/` 屏蔽所有第一层子目录
-- ❌ 不向 `workspace` 分支提交 PR
-- ❌ 不在仓库根加中间目录层（禁止 `workspaces/` `agents/` 等中间层放 worktree）
-- ❌ 不做 worktree 二级嵌套（禁止 `feature-xxx/code/`）
-- ✅ 各 worktree 自己的 `.gitignore` 由对应 agent 在对应工作分支维护（workspace 不管）
-- ✅ BA Agent 每次启动时执行 workspace 巡检
+- ❌ `workspace` 分支**只跟踪 `README.md` + `.gitignore`**（`git ls-files` 必须恰好 2 行）
+- ✅ 根 `.gitignore` 使用双层防御（白名单层 + `/*/` 屏蔽第一层子目录）
+- ❌ 不向 `workspace` 分支提交 PR；`workspace` 与 `develop`/`main` 不互相合并
+- ❌ 不在仓库根加中间目录层（禁止 `workspaces/` `agents/` 等），不做 worktree 二级嵌套
+- ✅ 各 worktree 自己的 `.gitignore` 由对应分支维护；`.local/` 为各 worktree 的本地暂存（不跟踪）
+- ✅ `demand` 分支的 commit 必须携带 session ID：`[BA] {描述} [session: {id}]`
+- ✅ 状态流转由 BA 独占写入：Dev / QA 不直接改 `status.md`
+- ✅ BA 每次启动执行 workspace 巡检（`git ls-files` + `git worktree list`）
 
-## 详细文档
+## 工具链
 
-- 工作流规范：`skills/agent-workspace/SKILL.md`
-- 全局约定：`skills/agent-workspace/references/global/`
-- 角色工作流：`skills/agent-workspace/references/roles/`
-- 初始化：`skills/agent-workspace/references/init/`
-- 生命周期与发布：`skills/agent-workspace/references/lifecycle/`
-- 模板：`skills/agent-workspace/assets/templates/`
-- 自检工具：`python skills/agent-workspace/scripts/aw.py verify`
-- 各角色 Agent 定义：`com.anspire-open.agents/`
-- 各角色 README：见对应 worktree 根目录（如 `BA/README.md`）
+本机 Agent Workspace 工具（skill 目录：`C:\Users\myg133\.minimax\skills\agent-workspace\`，CLI + MCP：`C:\Users\myg133\.agents\skills\agent-workspace\scripts\aw.py`）：
 
-> 以上路径均相对于本插件根目录（`plugin.json` 所在目录）。
+```bash
+python <skill>/scripts/aw.py verify          # 硬约束自检（根文件 / 拓扑 / 命名）
+python <skill>/scripts/aw.py audit           # 只读巡检
+python <skill>/scripts/aw.py claim next      # 认领下一个 REQ
+python <skill>/scripts/aw.py msg report --subject "..." --body "..."   # BA 报备
+```
 
-## 平台运行目录
-
-如果你在云开发平台（Claude.ai Projects、Cursor Cloud、Codespaces 等）使用本仓库：
-
-- 平台的"运行目录"通常绑定到仓库根（`my-project/` = `workspace/` 主 worktree）
-- 所有 worktree 都在仓库根平铺，**没有中间目录层、没有 worktree 嵌套**
-- 平台无关：git worktree add 用相对路径 `xxx` 即可
-- 不需要任何特殊适配
+规范文档：`skills/agent-workspace/SKILL.md`（索引）→ `references/roles/<角色>.md` / `references/global/` / `references/lifecycle/`。
