@@ -125,10 +125,18 @@ are replayable.
 - `rolling { n: N }` — keep only the latest N items
 
 **Stubs** (no priority ordering, no LLM summarisation):
-- `priority` — acts on a **text slot**: when the resolved content is over the slot budget it is truncated to that budget, and the trace records the label `"priority (stub: truncate)"` plus the note `priority strategy stub: truncated to budget`. Dropping by slot priority is **not** implemented.
-- `summary` — acts on a **history slot**: the stub keeps *every* turn and records the note `summary strategy stub: keeping all turns; LLM compression not yet implemented`. LLM-summarizing older turns is **not** implemented. Only if the assembled history text then exceeds the slot budget does the text-level pass truncate it as well, adding `summary strategy stub: truncated to budget`.
+- `priority` — a **text-level** stub: when the resolved content is over the slot budget it is truncated to that budget, and the trace records the label `"priority (stub: truncate)"` plus the note `priority strategy stub: truncated to budget`. Dropping by slot priority is **not** implemented.
+- `summary` — a **history-level** stub on a `history` slot: it keeps *every* turn and records the note `summary strategy stub: keeping all turns; LLM compression not yet implemented`. LLM-summarizing older turns is **not** implemented. On a text slot `summary` would act text-level, like `priority`.
 
-A slot whose content is within its budget records no strategy note at all, so each note above appears only when its condition is actually hit. Either way the trace shows that the real strategy did not run.
+How the two levels surface in a trace:
+
+| Slot kind | Strategy | History-level note | Text-level note | `strategy_applied` label |
+|---|---|---|---|---|
+| text slot (`rules` / `skills` / …) | `priority` | — | only when over budget: `priority strategy stub: truncated to budget` | only when over budget: `priority (stub: truncate)` |
+| text slot | `summary` | — | only when over budget: `summary strategy stub: truncated to budget` | only when over budget: `summary (stub: truncate)` |
+| `history` slot | `summary` | **always**: `summary strategy stub: keeping all turns; LLM compression not yet implemented` | only when over budget, added on top: `summary strategy stub: truncated to budget` | only when over budget: `summary (stub: truncate)` |
+
+The history-level note is unconditional — a `history` slot carries it even when it sits far inside its budget. The text-level note and the `strategy_applied` label appear only when the resolved content actually exceeds the slot budget. Either way the trace shows that the real strategy did not run.
 
 > The demo design [`examples/weather-agent.yaml`](./examples/weather-agent.yaml) uses the two stub strategies deliberately: the `persona` slot uses `priority` and the `conversation` slot uses `summary`. Both are annotated inline in that file.
 

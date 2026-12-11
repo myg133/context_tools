@@ -15,9 +15,10 @@ slots:
   type: skills
   budget: 1500
   # STUB STRATEGY: on a text slot `priority` truncates the resolved
-  # content to the slot budget when it is over budget
-  # ("priority strategy stub: truncated to budget"). Dropping by slot
-  # priority is not implemented yet.
+  # content to the slot budget when it is over budget — note
+  # "priority strategy stub: truncated to budget" + label
+  # "priority (stub: truncate)". Dropping by slot priority is not
+  # implemented yet. Within budget: no note, no label.
   # See src/assembler.rs (apply_overflow_strategy).
   strategy:
     kind: priority
@@ -56,11 +57,13 @@ slots:
 - id: conversation
   type: history
   budget: 2000
-  # STUB STRATEGY: on a history slot `summary` keeps every turn
-  # ("summary strategy stub: keeping all turns; LLM compression not yet
-  # implemented"). Only if the assembled text is over budget does the
-  # text-level pass truncate it as well ("... truncated to budget").
-  # LLM-summarizing older turns is not implemented yet.
+  # STUB STRATEGY: on a history slot `summary` keeps every turn and
+  # ALWAYS records "summary strategy stub: keeping all turns; LLM
+  # compression not yet implemented" — even when well within budget.
+  # Only if the assembled text is over budget does the text-level pass
+  # truncate it as well, adding "... truncated to budget" + the label
+  # "summary (stub: truncate)". LLM-summarizing older turns is not
+  # implemented yet.
   # See src/assembler.rs (filter_history_turns / apply_overflow_strategy).
   strategy:
     kind: summary

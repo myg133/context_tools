@@ -148,8 +148,16 @@ run_compare, CompareArm, CompareArmSpec, DiffSummary
 - **Pure logic is pure.** Assembler, parser, strategies, message translation have no I/O — easy to test, easy to replay deterministically.
 - **Real I/O is isolated** behind traits (`LlmAdapter`, `ToolExecutor`) so tests can substitute mocks.
 - **Provider-agnostic where it matters.** Trace schema + slot types + message types are OpenAI-shaped but don't reference OpenAI types in their names. The OpenAI-specific code lives in `llm/openai_compat.rs`.
-- **Deterministic strategies.** All overflow strategies produce the same output for the same input (modulo the LLM), so traces are replayable. Note the split: `fixed` and `rolling` are real implementations, while `priority` and `summary` are **stubs**. The two stubs act at different stages: `priority` is text-level (truncates the resolved content to the slot budget — trace label `"priority (stub: truncate)"`, note `"priority strategy stub: truncated to budget"`), while `summary` is history-level and keeps every turn (note `"summary strategy stub: keeping all turns; LLM compression not yet implemented"`), truncating the assembled text as well only when it exceeds the slot budget (adding `"summary strategy stub: truncated to budget"`). A slot whose content is within budget records no strategy note at all. The demo design `examples/weather-agent.yaml` deliberately uses both stubs (the `persona` slot uses `priority`, the `conversation` slot uses `summary`); both are annotated inline in that file.
+- **Deterministic strategies.** All overflow strategies produce the same output for the same input (modulo the LLM), so traces are replayable. Note the split: `fixed` and `rolling` are real implementations, while `priority` and `summary` are **stubs**. The stubs act at two different stages: `priority` is text-level (truncates the resolved content to the slot budget — trace label `"priority (stub: truncate)"`, note `"priority strategy stub: truncated to budget"`), while `summary` is history-level and keeps every turn, unconditionally recording the note `"summary strategy stub: keeping all turns; LLM compression not yet implemented"` on a `history` slot. When the assembled text then exceeds the budget, the text-level pass adds `"summary strategy stub: truncated to budget"` and the label `"summary (stub: truncate)"`. The text-level note and the `strategy_applied` label only appear when the resolved content actually exceeds the slot budget; a `history` slot keeps its history-level note even when it is well inside its budget. The demo design `examples/weather-agent.yaml` deliberately uses both stubs (the `persona` slot uses `priority`, the `conversation` slot uses `summary`); both are annotated inline in that file.
 - **`async fn` in traits** is stable in Rust 1.75+. Use `impl Future + Send` returns, not `async_trait` crate.
+
+How the stub strategies surface in a trace (`src/assembler.rs`):
+
+| Slot kind | Strategy | History-level note | Text-level note | `strategy_applied` label |
+|---|---|---|---|---|
+| text slot (`rules` / `skills` / …) | `priority` | — | only when over budget: `priority strategy stub: truncated to budget` | only when over budget: `priority (stub: truncate)` |
+| text slot | `summary` | — | only when over budget: `summary strategy stub: truncated to budget` | only when over budget: `summary (stub: truncate)` |
+| `history` slot | `summary` | **always**: `summary strategy stub: keeping all turns; LLM compression not yet implemented` | only when over budget, added on top: `summary strategy stub: truncated to budget` | only when over budget: `summary (stub: truncate)` |
 
 ### Tooling
 - **Tests live in `tests/`** for integration, `#[cfg(test)] mod tests` for unit.
@@ -219,7 +227,7 @@ below record what each one shipped.
 - Hook: `ToolLoop::with_store(store, design_path)` writer fires after each successful run; failures logged via `tracing::warn!` and never block the `LoopResult`
 - UI: topbar "🕘 History N" button toggles a floating `HistoryPanel` (most-recent-first, click to load trace into the Trace view)
 - Replay API: `#[tauri::command] list_runs(limit)`, `get_run(id)`, `delete_run(id)`
-- 7 unit tests in `store.rs` (`open_creates_db_and_parent_dir`, `save_and_count_and_list_round_trip`, `duplicate_idempotent`, `delete_round_trip`, `count_after_many_writes`, etc.)
+- 7 unit tests in `store.rs` (`open_creates_db_and_parent_dir`, `save_and_count_and_list_round_trip`, `migrate_is_idempotent`, `delete_run_removes_row`, `list_runs_respects_limit`, etc.)
 
 **#2 SSE streaming** ✅ Done (v0.4.0)
 - New trait method: `LlmAdapter::stream_chat(&ChatRequest) -> Pin<Box<dyn Stream<Item = Result<StreamDelta>> + Send>>`
@@ -246,9 +254,10 @@ below record what each one shipped.
   `TraceView` renders the synthesis step's content as the live
   accumulated text with a blinking cursor + soft pulse animation
   while streaming.
-- 7 SSE unit tests covering: 3-chunks-then-done, fragmented bytes,
+- 9 SSE unit tests covering: 3-chunks-then-done, fragmented bytes,
   comments + unknown fields, CRLF, malformed JSON, empty `data:`
-  lines, mid-payload chunk splits.
+  lines, mid-payload chunk splits, done-sentinel-does-not-stop-parsing,
+  done-sentinel-at-eof-without-trailing-newline.
 - 2 new loop integration tests verifying the `TraceEvent` sequence
   for both a single-chunk canned adapter and a two-chunk adapter.
 - Tool-call streaming NOT yet streamed inline (MVP only streams
