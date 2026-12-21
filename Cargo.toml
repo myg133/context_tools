@@ -3,7 +3,7 @@ name = "context-tools"
 version = "0.6.0"
 edition = "2021"
 description = "Prompt / context runtime debugger — slot-based composition with tool execution, budget strategies, and trace replay."
-license = "MIT OR Apache-2.0"
+license = "LicenseRef-AGPLNC-1.0"
 repository = "https://github.com/your-org/context-tools"
 
 [lib]
